@@ -1,0 +1,160 @@
+// The example world Fatewright starts with (only used when data/world.json doesn't exist yet).
+"use strict";
+module.exports = function seed() {
+  return {
+    meta: { name: "Transcendence", dayName: "day", version: 1, notes: "Example world: a timed quest whose consequences spread through Willowmere." },
+    variables: [
+      { id: "willowmere_safety", name: "Willowmere safety", type: "number", initial: 6, min: 0, max: 10, category: "Willowmere", description: "How safe the village is. Below 3 people start leaving." },
+      { id: "herb_price", name: "Spirit-herb price", type: "number", initial: 100, min: 0, category: "Economy", description: "Price of common spirit herbs in the valley (100 = normal)." },
+      { id: "bandit_power", name: "Black Wind strength", type: "number", initial: 3, min: 0, max: 10, category: "Factions", description: "How strong the Black Wind bandits are." },
+      { id: "caravan_route_open", name: "Caravan route open", type: "bool", initial: true, category: "Economy", description: "Whether merchants still use the valley road." },
+      { id: "refugees", name: "Refugees in the valley", type: "number", initial: 0, min: 0, category: "Willowmere", description: "People who fled their homes." },
+    ],
+    factions: [
+      { id: "azure_sect", name: "Azure Cloud Sect", attitude: 0, description: "The righteous sect that watches over the valley." },
+      { id: "black_wind", name: "Black Wind Bandits", attitude: -30, description: "Bandit cultivators raiding the valley road." },
+    ],
+    locations: [
+      { id: "willowmere", name: "Willowmere", region: "Azure Valley", description: "A herb-farming village below the sect's mountain." },
+      { id: "valley_road", name: "Valley Road", region: "Azure Valley", description: "The merchant road through the pass." },
+      { id: "black_wind_camp", name: "Black Wind Camp", region: "Azure Valley", description: "The bandits' hidden camp in the gorge." },
+    ],
+    npcs: [
+      { id: "elder_mo", name: "Elder Mo Lan", race: "human", items: ["pill_meridian_mending"], faction: "azure_sect", location: "willowmere", role: "Village elder, outer elder of the sect", attitude: 10, description: "Patient and proud. Never forgets who helped the village.",
+        dialogue: [
+          { condition: "memory.elder_mo.saved_caravan", line: "The caravan reached us because of you. Willowmere owes you." },
+          { condition: "quest.missing_caravan == \"expired\"", line: "We asked for help. You were busy. Now we bury our dead." },
+          { condition: "", line: "Welcome to Willowmere, cultivator." },
+        ] },
+      { id: "merchant_tao", name: "Merchant Tao", race: "beastborn", items: ["pill_qi_gathering"], faction: "", location: "valley_road", role: "Herb merchant", attitude: 0, description: "Runs the spirit-herb caravan through the pass." },
+      { id: "red_fang", name: "Red Fang", race: "netherborn", items: ["red_fang_saber"], faction: "black_wind", location: "black_wind_camp", role: "Bandit chief", attitude: -40, description: "A Foundation-stage bandit with a scarred jaw." },
+    ],
+    quests: [
+      {
+        id: "missing_caravan", name: "The Missing Caravan", type: "timed", region: "Azure Valley", location: "valley_road", giver: "elder_mo",
+        summary: "Merchant Tao's herb caravan vanished on the valley road. Find it before the bandits strip it.",
+        startDay: 1, startCondition: "", locked: false, deadlineDays: 5,
+        objectives: ["Search the valley road", "Track the bandits to their camp", "Free the caravan"],
+        outcomes: [
+          { id: "saved", label: "Caravan saved", kind: "completed", description: "The caravan reaches Willowmere.",
+            effects: [{ target: "willowmere_safety", op: "add", value: 1 }, { target: "herb_price", op: "add", value: -10 }],
+            memories: [{ npc: "elder_mo", key: "saved_caravan", text: "saved Tao's caravan" }, { npc: "merchant_tao", key: "rescued_me", text: "rescued him from the bandits" }],
+            attitude: [{ who: "npc.merchant_tao", delta: 40 }, { who: "faction.azure_sect", delta: 10 }, { who: "faction.black_wind", delta: -20 }],
+            schedule: [], unlocks: ["tao_trade_route"], blocks: [], rewards: "200 spirit stones, Tao's discount" },
+          { id: "failed", label: "Tried and failed", kind: "failed", description: "The player found the caravan but lost the fight.",
+            effects: [{ target: "herb_price", op: "add", value: 20 }],
+            memories: [{ npc: "merchant_tao", key: "player_failed", text: "came too weak to save him" }],
+            attitude: [{ who: "npc.merchant_tao", delta: -10 }], schedule: [], unlocks: [], blocks: [], rewards: "" },
+          { id: "expired", label: "Ignored: too late", kind: "expired", description: "Nobody came. The bandits keep the caravan and grow bolder.",
+            effects: [{ target: "bandit_power", op: "add", value: 2 }, { target: "herb_price", op: "add", value: 40 }, { target: "caravan_route_open", op: "set", value: false }],
+            memories: [{ npc: "elder_mo", key: "ignored_plea", text: "ignored the village's plea" }],
+            attitude: [{ who: "npc.elder_mo", delta: -15 }],
+            schedule: [{ event: "bandit_raid", delay: 7 }], unlocks: [], blocks: ["tao_trade_route"], rewards: "" },
+          { id: "chief_slain", label: "Killed Red Fang instead", kind: "alternative", description: "The player went straight for the bandit chief. The bandits scatter and free the caravan.",
+            effects: [{ target: "bandit_power", op: "set", value: 0 }, { target: "willowmere_safety", op: "add", value: 2 }],
+            memories: [{ npc: "elder_mo", key: "slew_red_fang", text: "killed Red Fang" }],
+            attitude: [{ who: "faction.black_wind", delta: -50 }, { who: "faction.azure_sect", delta: 15 }],
+            schedule: [{ event: "black_wind_vengeance", delay: 12 }], unlocks: ["tao_trade_route"], blocks: [], items: [{ item: "red_fang_saber", count: 1 }], rewards: "" },
+        ],
+        tags: ["Willowmere", "timed"], notes: "The main 'limited time' example: try the Simulator with and without doing it.",
+      },
+      {
+        id: "tao_trade_route", name: "Tao's Trade Route", type: "side", region: "Azure Valley", location: "valley_road", giver: "merchant_tao",
+        summary: "Escort Tao's next caravan to open a steady trade route.", startDay: 0, startCondition: "", locked: true, deadlineDays: 0,
+        objectives: ["Escort the caravan"], outcomes: [
+          { id: "route_open", label: "Route secured", kind: "completed", effects: [{ target: "herb_price", op: "add", value: -15 }, { target: "caravan_route_open", op: "set", value: true }], memories: [], attitude: [{ who: "npc.merchant_tao", delta: 20 }], schedule: [], unlocks: [], blocks: [], rewards: "Trade discount" },
+        ], tags: [], notes: "",
+      },
+      {
+        id: "herb_market", name: "The Herb Market", type: "side", region: "Azure Valley", location: "willowmere", giver: "merchant_tao",
+        summary: "Every ten days the herb market opens in Willowmere for two days.", startDay: 0, startCondition: "caravan_route_open", locked: false, deadlineDays: 2,
+        appearDays: [5, 15, 25], repeatEvery: 0, objectives: ["Sell or buy herbs before the market closes"], outcomes: [
+          { id: "traded", label: "Traded", kind: "completed", effects: [{ target: "herb_price", op: "add", value: -5 }], memories: [], attitude: [{ who: "npc.merchant_tao", delta: 5 }], schedule: [], unlocks: [], blocks: [], items: [{ item: "pill_qi_gathering", count: 1 }], rewards: "" },
+          { id: "missed", label: "Missed the market", kind: "expired", effects: [], memories: [], attitude: [], schedule: [], unlocks: [], blocks: [], rewards: "" },
+        ], tags: ["recurring"], notes: "Pops up on days 5, 15 and 25 (only while the caravan route is open).",
+      },
+      {
+        id: "refugee_crisis", name: "The Refugee Crisis", type: "timed", region: "Azure Valley", location: "willowmere", giver: "elder_mo",
+        summary: "After the raid, families crowd into the sect's outer courtyard. Find them food and shelter.", startDay: 0, startCondition: "refugees > 0", locked: false, deadlineDays: 10,
+        objectives: ["Gather 20 bundles of grain", "Build shelters"], outcomes: [
+          { id: "sheltered", label: "Families sheltered", kind: "completed", effects: [{ target: "refugees", op: "set", value: 0 }, { target: "willowmere_safety", op: "add", value: 1 }], memories: [{ npc: "elder_mo", key: "sheltered_refugees", text: "sheltered the refugees" }], attitude: [{ who: "faction.azure_sect", delta: 20 }], schedule: [], unlocks: [], blocks: [], rewards: "Sect contribution points" },
+          { id: "left", label: "Left to starve", kind: "expired", effects: [{ target: "refugees", op: "add", value: -10 }], memories: [], attitude: [{ who: "faction.azure_sect", delta: -10 }], schedule: [{ event: "refugees_join_bandits", delay: 3 }], unlocks: [], blocks: [], rewards: "" },
+        ], tags: ["Willowmere"], notes: "Only appears if the caravan was ignored (the raid creates refugees).",
+      },
+    ],
+    events: [
+      { id: "bandit_raid", name: "Black Wind raids Willowmere", description: "Emboldened by the stolen caravan, the bandits raid the village.", trigger: { kind: "scheduled" }, once: true,
+        outcome: { effects: [{ target: "willowmere_safety", op: "add", value: -4 }, { target: "refugees", op: "add", value: 30 }], memories: [{ npc: "elder_mo", key: "village_raided", text: "watched the village burn" }], attitude: [], schedule: [], unlocks: [], blocks: [] }, notes: "" },
+      { id: "black_wind_vengeance", name: "Black Wind vengeance", description: "Red Fang's sworn brothers hunt the one who killed him.", trigger: { kind: "scheduled" }, once: true,
+        outcome: { effects: [], memories: [], attitude: [{ who: "faction.black_wind", delta: -10 }], schedule: [], unlocks: [], blocks: [] }, notes: "Hook for an ambush quest." },
+      { id: "refugees_join_bandits", name: "Starving refugees join the bandits", description: "Desperate families take up the bandits' offer.", trigger: { kind: "scheduled" }, once: true,
+        outcome: { effects: [{ target: "bandit_power", op: "add", value: 2 }, { target: "refugees", op: "set", value: 0 }], memories: [], attitude: [], schedule: [], unlocks: [], blocks: [] }, notes: "" },
+      { id: "herb_shortage", name: "Herb shortage", description: "Alchemists across the valley can't buy herbs. The sect blames the outsiders.", trigger: { kind: "condition", condition: "herb_price >= 140" }, once: true,
+        outcome: { effects: [], memories: [], attitude: [{ who: "faction.azure_sect", delta: -10 }], schedule: [], unlocks: [], blocks: [] }, notes: "" },
+      { id: "sect_tournament", name: "Azure Cloud tournament", description: "The sect's yearly tournament opens to outsiders.", trigger: { kind: "day", day: 20 }, once: true,
+        outcome: { effects: [], memories: [], attitude: [], schedule: [], unlocks: [], blocks: [] }, notes: "" },
+    ],
+    races: [
+      { id: "human", name: "Human", epithet: "The Many Roads", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "beastborn", name: "Beastborn", epithet: "Children of the Wild Qi", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "stonekin", name: "Stonekin", epithet: "The Patient Mountain", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "verdant", name: "Verdant", epithet: "Keepers of the Old Canopy", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "drakeborn", name: "Drakeborn", epithet: "Heirs of the Sleeping Dragons", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "netherborn", name: "Netherborn", epithet: "Those Who Came Back From the Rift", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "spiritborn", name: "Spiritborn", epithet: "Qi Given a Face", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "skyfeather", name: "Skyfeather", epithet: "Children of the High Wind", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "pillborn", name: "Pillborn", epithet: "Souls Woken in the Furnace", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "tribulationborn", name: "Tribulation-born", epithet: "Born Under the Heavenly Bolt", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "revenant", name: "Revenant", epithet: "Cultivators of Death Qi", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "fallen_immortal", name: "Fallen Immortal", epithet: "Cast Down From the Upper Realm", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+      { id: "blade_spirit", name: "Blade Spirit", epithet: "A Sword That Took a Body", description: "", passive: "", limitation: "", traits: [], notes: "From the game (RaceDefinitions)." },
+    ],
+    items: [
+      { id: "pill_qi_gathering", name: "Qi Gathering Pill", kind: "pill", grade: "Mortal", description: "A chunk of cultivation.", notes: "" },
+      { id: "pill_stabilising", name: "Stabilising Pill", kind: "pill", grade: "Mortal", description: "Minor breakthrough help.", notes: "" },
+      { id: "pill_foundation", name: "Foundation Pill", kind: "pill", grade: "Spirit", description: "Required to reach Foundation.", notes: "" },
+      { id: "pill_core", name: "Core Pill", kind: "pill", grade: "Earth", description: "Required to form a core.", notes: "" },
+      { id: "pill_meridian_mending", name: "Meridian Mending Pill", kind: "pill", grade: "Mortal", description: "Shortens injuries.", notes: "" },
+      { id: "pill_longevity", name: "Longevity Pill", kind: "pill", grade: "Earth", description: "Adds years of lifespan.", notes: "" },
+      { id: "red_fang_saber", name: "Red Fang's Saber", kind: "weapon", grade: "Spirit", description: "The bandit chief's notched saber.", notes: "" },
+      { id: "mat_beast_core", name: "Beast Core", kind: "material", grade: "Mortal", description: "A core taken from a spirit beast.", notes: "" },
+    ],
+    lore: [
+      { id: "red_fang_lore", title: "Red Fang", tags: ["Black Wind"], body: "[[Red Fang]] was once an outer disciple of the [[Azure Cloud Sect]]. He was cast out for stealing a [[Foundation Pill]] and fled to the gorge, where he built the [[Black Wind Bandits]].\n\n[[Elder Mo Lan]] was the elder who cast him out. He has never forgiven her." },
+      { id: "willowmere_lore", title: "Willowmere", tags: ["Azure Valley"], body: "[[Willowmere]] grows the valley's spirit herbs. Its people pay the [[Azure Cloud Sect]] in herbs for protection. [[Merchant Tao]] carries them through the pass." },
+    ],
+    dialogues: [
+      { id: "tao_plea", name: "Tao begs for help", npc: "merchant_tao", startCondition: "quest.missing_caravan == \"active\"", priority: 1, once: true, start: "n1", notes: "Example dialogue tree.",
+        nodes: [
+          { id: "n1", speaker: "npc", text: "Cultivator! My caravan, the bandits took it on the valley road. Please, every day they keep it the herbs rot.", x: 40, y: 60, next: "",
+            choices: [
+              { id: "help", text: "I will find it. Where were you attacked?", next: "n2", outcome: { attitude: [{ who: "npc.merchant_tao", delta: 10 }], memories: [{ npc: "merchant_tao", key: "promised_help", text: "promised to find the caravan" }] } },
+              { id: "pay", text: "What is it worth to you?", next: "n3", outcome: {} },
+              { id: "refuse", text: "Not my problem.", next: "n4", outcome: { attitude: [{ who: "npc.merchant_tao", delta: -20 }], memories: [{ npc: "merchant_tao", key: "refused_me", text: "refused to help" }] } },
+            ] },
+          { id: "n2", speaker: "npc", text: "By the split pine, near the gorge. The [[Black Wind Bandits]] camp is past it. Thank you!", x: 420, y: 0, next: "", choices: [] },
+          { id: "n3", speaker: "npc", text: "Two hundred spirit stones, and my discount for life.", x: 420, y: 140, next: "", choices: [{ id: "deal", text: "Deal.", next: "n2", outcome: {} }, { id: "no", text: "Too little.", next: "n4", outcome: {} }] },
+          { id: "n4", speaker: "npc", text: "Then the valley will remember you as someone who walked past.", x: 420, y: 300, next: "", choices: [] },
+        ] },
+    ],
+    comments: [],
+    maps: [],
+    notes: [
+      { id: "design_rule", title: "Design rule", body: "Every timed quest needs an 'expired' outcome: the world must react when the player does nothing.", tags: ["rules"] },
+    ],
+    board: {
+      cards: [
+        { id: "c1", x: 80, y: 80, w: 220, text: "Caravan goes missing (day 1)", color: "gold", link: { type: "quests", id: "missing_caravan" } },
+        { id: "c2", x: 400, y: 30, w: 220, text: "Saved: trade route opens", color: "jade", link: null },
+        { id: "c3", x: 400, y: 150, w: 220, text: "Ignored: raid in 7 days", color: "red", link: { type: "events", id: "bandit_raid" } },
+        { id: "c4", x: 720, y: 150, w: 220, text: "Refugee crisis (10-day deadline)", color: "gold", link: { type: "quests", id: "refugee_crisis" } },
+      ],
+      links: [{ from: "c1", to: "c2", label: "saved" }, { from: "c1", to: "c3", label: "ignored" }, { from: "c3", to: "c4", label: "" }],
+    },
+    plans: [
+      { id: "hero", name: "Hero run", days: 30, choices: { missing_caravan: { outcome: "saved", day: 2 }, tao_trade_route: { outcome: "route_open", day: 4 } } },
+      { id: "nothing", name: "Does nothing", days: 30, choices: {} },
+      { id: "assassin", name: "Goes for Red Fang", days: 30, choices: { missing_caravan: { outcome: "chief_slain", day: 3 } } },
+    ],
+  };
+};

@@ -1,0 +1,84 @@
+{
+  "name": "fatewright",
+  "version": "1.1.0",
+  "description": "Story world planner: quests with deadlines, consequences, world state, NPC memory, lore, simulation. Live collaboration and a Claude (MCP) connection.",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "mcp": "node mcp.js",
+    "app": "electron .",
+    "dist": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "main": "electron/main.js",
+  "author": "Fatewright",
+  "build": {
+    "appId": "com.fatewright.app",
+    "productName": "Fatewright",
+    "copyright": "Fatewright",
+    "directories": {
+      "output": "dist/app",
+      "buildResources": "public"
+    },
+    "files": [
+      "*.js",
+      "electron/**",
+      "public/**",
+      "roblox/**",
+      "skill/**",
+      "package.json",
+      "!tools/**",
+      "!data/**",
+      "!dist/**",
+      "!bin/**",
+      "!art/**",
+      "!**/*.md",
+      "!public/mockup/**"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "public/icon.ico",
+      "artifactName": "Fatewright-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Fatewright",
+      "installerIcon": "public/icon.ico",
+      "uninstallerIcon": "public/icon.ico",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "H8t7ed",
+        "repo": "fatewright",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/H8t7ed/fatewright.git"
+  }
+}

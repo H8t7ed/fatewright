@@ -1,0 +1,1339 @@
+{
+ "ClassName": "ScrollingFrame",
+ "Properties": {
+  "Size": {
+   "UDim2": [
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "BackgroundColor3": {
+   "Color3": [
+    0.043,
+    0.051,
+    0.071
+   ]
+  },
+  "BorderSizePixel": 0,
+  "CanvasSize": {
+   "UDim2": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "AutomaticCanvasSize": "Y",
+  "ScrollBarThickness": 6,
+  "ScrollBarImageColor3": {
+   "Color3": [
+    0.204,
+    0.224,
+    0.275
+   ]
+  },
+  "ScrollingDirection": "Y"
+ },
+ "Children": [
+  {
+   "Name": "Padding",
+   "ClassName": "UIPadding",
+   "Properties": {
+    "PaddingLeft": {
+     "UDim": [
+      0,
+      12
+     ]
+    },
+    "PaddingRight": {
+     "UDim": [
+      0,
+      14
+     ]
+    },
+    "PaddingTop": {
+     "UDim": [
+      0,
+      12
+     ]
+    },
+    "PaddingBottom": {
+     "UDim": [
+      0,
+      16
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Layout",
+   "ClassName": "UIListLayout",
+   "Properties": {
+    "Padding": {
+     "UDim": [
+      0,
+      8
+     ]
+    },
+    "SortOrder": "LayoutOrder"
+   }
+  },
+  {
+   "Name": "Title",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 1,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       28
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "Fatewright",
+    "Font": "Garamond",
+    "TextSize": 24,
+    "TextColor3": {
+     "Color3": [
+      0.945,
+      0.824,
+      0.541
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": false
+   }
+  },
+  {
+   "Name": "Status",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 2,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       18
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "Looking for the app...",
+    "Font": "SourceSansSemibold",
+    "TextSize": 15,
+    "TextColor3": {
+     "Color3": [
+      0.847,
+      0.706,
+      0.416
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": true,
+    "AutomaticSize": "Y"
+   }
+  },
+  {
+   "Name": "LinkBox",
+   "ClassName": "Frame",
+   "Properties": {
+    "LayoutOrder": 3,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       0
+      ]
+     ]
+    },
+    "AutomaticSize": "Y",
+    "BackgroundColor3": {
+     "Color3": [
+      0.082,
+      0.098,
+      0.133
+     ]
+    },
+    "Visible": false
+   },
+   "Children": [
+    {
+     "Name": "Corner",
+     "ClassName": "UICorner",
+     "Properties": {
+      "CornerRadius": {
+       "UDim": [
+        0,
+        6
+       ]
+      }
+     }
+    },
+    {
+     "Name": "Stroke",
+     "ClassName": "UIStroke",
+     "Properties": {
+      "Color": {
+       "Color3": [
+        0.847,
+        0.706,
+        0.416
+       ]
+      },
+      "ApplyStrokeMode": "Border",
+      "Thickness": 1
+     }
+    },
+    {
+     "Name": "Pad",
+     "ClassName": "UIPadding",
+     "Properties": {
+      "PaddingLeft": {
+       "UDim": [
+        0,
+        10
+       ]
+      },
+      "PaddingRight": {
+       "UDim": [
+        0,
+        10
+       ]
+      },
+      "PaddingTop": {
+       "UDim": [
+        0,
+        10
+       ]
+      },
+      "PaddingBottom": {
+       "UDim": [
+        0,
+        10
+       ]
+      }
+     }
+    },
+    {
+     "Name": "Layout",
+     "ClassName": "UIListLayout",
+     "Properties": {
+      "Padding": {
+       "UDim": [
+        0,
+        6
+       ]
+      },
+      "SortOrder": "LayoutOrder"
+     }
+    },
+    {
+     "Name": "Ask",
+     "ClassName": "TextLabel",
+     "Properties": {
+      "LayoutOrder": 1,
+      "Size": {
+       "UDim2": [
+        [
+         1,
+         0
+        ],
+        [
+         0,
+         18
+        ]
+       ]
+      },
+      "AutomaticSize": "Y",
+      "BackgroundTransparency": 1,
+      "TextWrapped": true,
+      "Font": "SourceSans",
+      "TextSize": 15,
+      "TextColor3": {
+       "Color3": [
+        0.914,
+        0.894,
+        0.847
+       ]
+      },
+      "TextXAlignment": "Left",
+      "Text": "This place isn't linked to a project yet. Which game is it part of?"
+     }
+    },
+    {
+     "Name": "List",
+     "ClassName": "Frame",
+     "Properties": {
+      "LayoutOrder": 2,
+      "Size": {
+       "UDim2": [
+        [
+         1,
+         0
+        ],
+        [
+         0,
+         0
+        ]
+       ]
+      },
+      "AutomaticSize": "Y",
+      "BackgroundTransparency": 1
+     },
+     "Children": [
+      {
+       "Name": "Layout",
+       "ClassName": "UIListLayout",
+       "Properties": {
+        "Padding": {
+         "UDim": [
+          0,
+          4
+         ]
+        },
+        "SortOrder": "LayoutOrder"
+       }
+      },
+      {
+       "Name": "Template",
+       "ClassName": "TextButton",
+       "Properties": {
+        "Visible": false,
+        "Size": {
+         "UDim2": [
+          [
+           1,
+           0
+          ],
+          [
+           0,
+           30
+          ]
+         ]
+        },
+        "BackgroundColor3": {
+         "Color3": [
+          0.043,
+          0.051,
+          0.071
+         ]
+        },
+        "Text": "Project",
+        "Font": "SourceSansSemibold",
+        "TextSize": 15,
+        "TextColor3": {
+         "Color3": [
+          0.914,
+          0.894,
+          0.847
+         ]
+        },
+        "AutoButtonColor": true
+       },
+       "Children": [
+        {
+         "Name": "Corner",
+         "ClassName": "UICorner",
+         "Properties": {
+          "CornerRadius": {
+           "UDim": [
+            0,
+            6
+           ]
+          }
+         }
+        },
+        {
+         "Name": "Stroke",
+         "ClassName": "UIStroke",
+         "Properties": {
+          "Color": {
+           "Color3": [
+            0.204,
+            0.224,
+            0.275
+           ]
+          },
+          "ApplyStrokeMode": "Border",
+          "Thickness": 1
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "Name": "ProjectHead",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 4,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       16
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "PROJECT",
+    "Font": "SourceSansBold",
+    "TextSize": 12,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": false
+   }
+  },
+  {
+   "Name": "Project",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 5,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       22
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "-",
+    "Font": "SourceSansSemibold",
+    "TextSize": 17,
+    "TextColor3": {
+     "Color3": [
+      0.914,
+      0.894,
+      0.847
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": true,
+    "AutomaticSize": "Y"
+   }
+  },
+  {
+   "Name": "Mode",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 6,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       18
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "",
+    "Font": "SourceSans",
+    "TextSize": 14,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": true,
+    "AutomaticSize": "Y"
+   }
+  },
+  {
+   "Name": "StoryHead",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 7,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       16
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "STORY",
+    "Font": "SourceSansBold",
+    "TextSize": 12,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": false
+   }
+  },
+  {
+   "Name": "Sync",
+   "ClassName": "TextButton",
+   "Properties": {
+    "LayoutOrder": 8,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       34
+      ]
+     ]
+    },
+    "BackgroundColor3": {
+     "Color3": [
+      0.847,
+      0.706,
+      0.416
+     ]
+    },
+    "AutoButtonColor": true,
+    "Text": "Sync story into this place",
+    "Font": "SourceSansBold",
+    "TextSize": 16,
+    "TextColor3": {
+     "Color3": [
+      0.102,
+      0.078,
+      0.035
+     ]
+    }
+   },
+   "Children": [
+    {
+     "Name": "Corner",
+     "ClassName": "UICorner",
+     "Properties": {
+      "CornerRadius": {
+       "UDim": [
+        0,
+        6
+       ]
+      }
+     }
+    },
+    {
+     "Name": "Stroke",
+     "ClassName": "UIStroke",
+     "Properties": {
+      "Color": {
+       "Color3": [
+        0.847,
+        0.706,
+        0.416
+       ]
+      },
+      "ApplyStrokeMode": "Border",
+      "Thickness": 1
+     }
+    }
+   ]
+  },
+  {
+   "Name": "Auto",
+   "ClassName": "TextButton",
+   "Properties": {
+    "LayoutOrder": 9,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       34
+      ]
+     ]
+    },
+    "BackgroundColor3": {
+     "Color3": [
+      0.082,
+      0.098,
+      0.133
+     ]
+    },
+    "AutoButtonColor": true,
+    "Text": "Auto-sync: OFF",
+    "Font": "SourceSansSemibold",
+    "TextSize": 16,
+    "TextColor3": {
+     "Color3": [
+      0.914,
+      0.894,
+      0.847
+     ]
+    }
+   },
+   "Children": [
+    {
+     "Name": "Corner",
+     "ClassName": "UICorner",
+     "Properties": {
+      "CornerRadius": {
+       "UDim": [
+        0,
+        6
+       ]
+      }
+     }
+    },
+    {
+     "Name": "Stroke",
+     "ClassName": "UIStroke",
+     "Properties": {
+      "Color": {
+       "Color3": [
+        0.204,
+        0.224,
+        0.275
+       ]
+      },
+      "ApplyStrokeMode": "Border",
+      "Thickness": 1
+     }
+    }
+   ]
+  },
+  {
+   "Name": "GameHead",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 10,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       16
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "GAME QUESTS",
+    "Font": "SourceSansBold",
+    "TextSize": 12,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": false
+   }
+  },
+  {
+   "Name": "Scan",
+   "ClassName": "TextButton",
+   "Properties": {
+    "LayoutOrder": 11,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       34
+      ]
+     ]
+    },
+    "BackgroundColor3": {
+     "Color3": [
+      0.082,
+      0.098,
+      0.133
+     ]
+    },
+    "AutoButtonColor": true,
+    "Text": "Scan this place's quests",
+    "Font": "SourceSansSemibold",
+    "TextSize": 16,
+    "TextColor3": {
+     "Color3": [
+      0.914,
+      0.894,
+      0.847
+     ]
+    }
+   },
+   "Children": [
+    {
+     "Name": "Corner",
+     "ClassName": "UICorner",
+     "Properties": {
+      "CornerRadius": {
+       "UDim": [
+        0,
+        6
+       ]
+      }
+     }
+    },
+    {
+     "Name": "Stroke",
+     "ClassName": "UIStroke",
+     "Properties": {
+      "Color": {
+       "Color3": [
+        0.204,
+        0.224,
+        0.275
+       ]
+      },
+      "ApplyStrokeMode": "Border",
+      "Thickness": 1
+     }
+    }
+   ]
+  },
+  {
+   "Name": "AutoScan",
+   "ClassName": "TextButton",
+   "Properties": {
+    "LayoutOrder": 12,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       34
+      ]
+     ]
+    },
+    "BackgroundColor3": {
+     "Color3": [
+      0.082,
+      0.098,
+      0.133
+     ]
+    },
+    "AutoButtonColor": true,
+    "Text": "Auto-scan when scripts change: OFF",
+    "Font": "SourceSansSemibold",
+    "TextSize": 16,
+    "TextColor3": {
+     "Color3": [
+      0.914,
+      0.894,
+      0.847
+     ]
+    }
+   },
+   "Children": [
+    {
+     "Name": "Corner",
+     "ClassName": "UICorner",
+     "Properties": {
+      "CornerRadius": {
+       "UDim": [
+        0,
+        6
+       ]
+      }
+     }
+    },
+    {
+     "Name": "Stroke",
+     "ClassName": "UIStroke",
+     "Properties": {
+      "Color": {
+       "Color3": [
+        0.204,
+        0.224,
+        0.275
+       ]
+      },
+      "ApplyStrokeMode": "Border",
+      "Thickness": 1
+     }
+    }
+   ]
+  },
+  {
+   "Name": "ScanInfo",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 13,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       18
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "The scan only reads the game. It never changes your scripts.",
+    "Font": "SourceSans",
+    "TextSize": 14,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": true,
+    "AutomaticSize": "Y"
+   }
+  },
+  {
+   "Name": "MapHead",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 14,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       16
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "WORLD MAP",
+    "Font": "SourceSansBold",
+    "TextSize": 12,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": false
+   }
+  },
+  {
+   "Name": "MapShot",
+   "ClassName": "TextButton",
+   "Properties": {
+    "LayoutOrder": 15,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       34
+      ]
+     ]
+    },
+    "BackgroundColor3": {
+     "Color3": [
+      0.082,
+      0.098,
+      0.133
+     ]
+    },
+    "AutoButtonColor": true,
+    "Text": "Make world map (top-down picture)",
+    "Font": "SourceSansSemibold",
+    "TextSize": 16,
+    "TextColor3": {
+     "Color3": [
+      0.914,
+      0.894,
+      0.847
+     ]
+    }
+   },
+   "Children": [
+    {
+     "Name": "Corner",
+     "ClassName": "UICorner",
+     "Properties": {
+      "CornerRadius": {
+       "UDim": [
+        0,
+        6
+       ]
+      }
+     }
+    },
+    {
+     "Name": "Stroke",
+     "ClassName": "UIStroke",
+     "Properties": {
+      "Color": {
+       "Color3": [
+        0.204,
+        0.224,
+        0.275
+       ]
+      },
+      "ApplyStrokeMode": "Border",
+      "Thickness": 1
+     }
+    }
+   ]
+  },
+  {
+   "Name": "MapInfo",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 16,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       18
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "Looks down on the place from above and sends the picture, the islands and the NPCs to the app. Read only.",
+    "Font": "SourceSans",
+    "TextSize": 14,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": true,
+    "AutomaticSize": "Y"
+   }
+  },
+  {
+   "Name": "PlaytestHead",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 17,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       16
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "PLAYTESTS",
+    "Font": "SourceSansBold",
+    "TextSize": 12,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": false
+   }
+  },
+  {
+   "Name": "Telemetry",
+   "ClassName": "TextButton",
+   "Properties": {
+    "LayoutOrder": 18,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       34
+      ]
+     ]
+    },
+    "BackgroundColor3": {
+     "Color3": [
+      0.082,
+      0.098,
+      0.133
+     ]
+    },
+    "AutoButtonColor": true,
+    "Text": "Send playtest results to the app: OFF",
+    "Font": "SourceSansSemibold",
+    "TextSize": 16,
+    "TextColor3": {
+     "Color3": [
+      0.914,
+      0.894,
+      0.847
+     ]
+    }
+   },
+   "Children": [
+    {
+     "Name": "Corner",
+     "ClassName": "UICorner",
+     "Properties": {
+      "CornerRadius": {
+       "UDim": [
+        0,
+        6
+       ]
+      }
+     }
+    },
+    {
+     "Name": "Stroke",
+     "ClassName": "UIStroke",
+     "Properties": {
+      "Color": {
+       "Color3": [
+        0.204,
+        0.224,
+        0.275
+       ]
+      },
+      "ApplyStrokeMode": "Border",
+      "Thickness": 1
+     }
+    }
+   ]
+  },
+  {
+   "Name": "Info",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 19,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       18
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "",
+    "Font": "SourceSans",
+    "TextSize": 14,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": true,
+    "AutomaticSize": "Y"
+   }
+  },
+  {
+   "Name": "LogHead",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 20,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       16
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "RECENT",
+    "Font": "SourceSansBold",
+    "TextSize": 12,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": false
+   }
+  },
+  {
+   "Name": "Log",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 21,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       18
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "",
+    "Font": "SourceSans",
+    "TextSize": 13,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": true,
+    "AutomaticSize": "Y"
+   }
+  },
+  {
+   "Name": "UrlHead",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 22,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       16
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "APP ADDRESS",
+    "Font": "SourceSansBold",
+    "TextSize": 12,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": false
+   }
+  },
+  {
+   "Name": "Url",
+   "ClassName": "TextBox",
+   "Properties": {
+    "LayoutOrder": 23,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       30
+      ]
+     ]
+    },
+    "BackgroundColor3": {
+     "Color3": [
+      0.082,
+      0.098,
+      0.133
+     ]
+    },
+    "Text": "http://localhost:7420",
+    "PlaceholderText": "http://localhost:7420",
+    "Font": "Code",
+    "TextSize": 14,
+    "TextColor3": {
+     "Color3": [
+      0.914,
+      0.894,
+      0.847
+     ]
+    },
+    "ClearTextOnFocus": false,
+    "TextXAlignment": "Left"
+   },
+   "Children": [
+    {
+     "Name": "Corner",
+     "ClassName": "UICorner",
+     "Properties": {
+      "CornerRadius": {
+       "UDim": [
+        0,
+        6
+       ]
+      }
+     }
+    },
+    {
+     "Name": "Stroke",
+     "ClassName": "UIStroke",
+     "Properties": {
+      "Color": {
+       "Color3": [
+        0.204,
+        0.224,
+        0.275
+       ]
+      },
+      "ApplyStrokeMode": "Border",
+      "Thickness": 1
+     }
+    },
+    {
+     "Name": "Pad",
+     "ClassName": "UIPadding",
+     "Properties": {
+      "PaddingLeft": {
+       "UDim": [
+        0,
+        8
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "Name": "Help",
+   "ClassName": "TextLabel",
+   "Properties": {
+    "LayoutOrder": 24,
+    "Size": {
+     "UDim2": [
+      [
+       1,
+       0
+      ],
+      [
+       0,
+       18
+      ]
+     ]
+    },
+    "BackgroundTransparency": 1,
+    "Text": "Start the Fatewright app on this PC. The plugin finds the project for this place by itself. Sync puts the story in ReplicatedStorage.Fatewright.",
+    "Font": "SourceSans",
+    "TextSize": 13,
+    "TextColor3": {
+     "Color3": [
+      0.604,
+      0.624,
+      0.678
+     ]
+    },
+    "TextXAlignment": "Left",
+    "TextYAlignment": "Top",
+    "TextWrapped": true,
+    "AutomaticSize": "Y"
+   }
+  }
+ ]
+}

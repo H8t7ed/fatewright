@@ -1,0 +1,8 @@
+# never upload your games, settings, codes or backups
+data/
+dist/
+node_modules/
+bin/
+*.log
+.env
+public/mockup/
