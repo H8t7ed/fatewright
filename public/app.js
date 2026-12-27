@@ -1,6 +1,7 @@
 // Fatewright app (browser). Talks to server.js; live updates over Server-Sent Events.
 "use strict";
 
+const hadGuestToken = !!localStorage.getItem("fw-guest");
 const S = {
   world: null, version: 0, view: "dashboard", sel: null, draft: null, dirty: false, saveTimer: null,
   me: { id: null, name: localStorage.getItem("kl-name") || "", color: localStorage.getItem("kl-color") || pickColor(), code: localStorage.getItem("kl-code") || "", guest: guestToken() },
@@ -63,6 +64,7 @@ function toast(text) {
 async function boot() {
   const join = new URLSearchParams(location.search).get("join");
   if (join) { S.me.code = join.toUpperCase(); localStorage.setItem("kl-code", S.me.code); history.replaceState(null, "", location.pathname + location.hash); }
+  if (!hadGuestToken && !["localhost", "127.0.0.1", "::1"].includes(location.hostname)) return showJoin();
   const hello = await (await fetch("/api/hello", { headers: helloHeaders() })).json();
   S.host = hello.host;
   if (hello.pending || hello.denied) return showWaiting(hello);
@@ -76,6 +78,30 @@ function showJoin(error) {
   $("#join-name").value = S.me.name;
   $("#join-code").value = S.me.code;
   $("#join-error").textContent = error || "";
+  let account = $("#account-login");
+  if (!account) {
+    const username = h("input", { autocomplete: "username", maxlength: 24, placeholder: "Your account username" });
+    const password = h("input", { type: "password", autocomplete: "current-password", maxlength: 128, placeholder: "Your password" });
+    const message = h("div", { class: "muted small" }, "Already approved on another device? Sign in to restore your saved role and team. You only need the host's Fatewright link.");
+    const login = h("button", { class: "small", onclick: async () => {
+      if (!username.value || !password.value) { $("#join-error").textContent = "Enter your account username and password."; return; }
+      login.disabled = true;
+      try {
+        const r = await fetch("/api/account/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: username.value, password: password.value }) });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || "Sign in failed");
+        S.me.code = ""; S.me.guest = d.token; S.me.name = d.name || $("#join-name").value.trim() || "Guest";
+        localStorage.removeItem("kl-code"); localStorage.setItem("fw-guest", d.token); localStorage.setItem("kl-name", S.me.name);
+        const hello = await (await fetch("/api/hello", { headers: helloHeaders() })).json();
+        if (!hello.ok) throw new Error(hello.pending ? "This account is waiting for approval in this game." : "This account cannot join this game with that code.");
+        $("#join").classList.add("hidden"); start();
+      } catch (e) { $("#join-error").textContent = e.message; }
+      finally { login.disabled = false; }
+    } }, "Sign in on this device");
+    account = h("div", { id: "account-login", class: "card", style: { marginTop: "18px" } }, h("h3", {}, "Already have an account?"), message,
+      h("label", {}, "Username", username), h("label", {}, "Password", password), login);
+    $(".join-card").append(account);
+  }
   $("#join-go").onclick = async () => {
     S.me.name = $("#join-name").value.trim() || "Guest";
     S.me.code = $("#join-code").value.trim().toUpperCase();
@@ -127,7 +153,7 @@ async function loadWorld() {
   S.world = r.world;
   S.role = r.role;
   document.body.classList.toggle("viewer", r.role === "viewer");
-  for (const k of ["dialogues", "comments", "maps", "races", "items", "lore", "loadouts", "decisions", "snapshots", "targets", "cards", "passes", "abilities"]) if (!S.world[k]) S.world[k] = [];
+  for (const k of ["dialogues", "comments", "maps", "races", "items", "lore", "loadouts", "decisions", "snapshots", "targets", "cards", "passes", "abilities", "playtests"]) if (!S.world[k]) S.world[k] = [];
   S.version = r.version;
   S.projectId = r.project;
   S.collections = r.collections;
@@ -293,7 +319,7 @@ function renderNav() {
     item("factions", "Factions", S.world.factions.length), item("locations", "Places", S.world.locations.length),
     item("notes", "Dev notes", S.world.notes.length),
     h("div", { class: "group" }, "Test"),
-    item("simulator", "Simulator"), item("play", "Play mode"), item("graph", "Consequence map"), item("players", "Real players"),
+    item("simulator", "Simulator"), item("play", "Play mode"), item("graph", "Consequence map"), item("players", "Playtest inbox"),
     h("a", { class: S.view === "problems" ? "on" : "", href: "#problems" }, "Problems", h("span", { class: errors ? "n bad" : "n" }, errors ? `${errors} errors` : warns ? `${warns} warn` : "✓")),
     h("div", { class: "group" }, "More"),
     item("ai", "AI helper"), item("roblox", "Roblox"), item("history", "History"),
@@ -386,7 +412,7 @@ function renderCollection(type, keepScroll) {
 }
 
 function rowChips(type, x) {
-  if (type === "quests") return [x.source && x.source.key ? h("span", { class: `chip ${x.source.missing ? "red" : "jade"}`, style: { marginLeft: "6px" }, title: x.source.missing ? "gone from the game" : `from the game: ${x.source.path}` }, x.source.missing ? "gone" : "game") : null, Number(x.deadlineDays) > 0 ? h("span", { class: "chip violet", style: { marginLeft: "6px" } }, `${x.deadlineDays}d`) : null, x.locked ? h("span", { class: "chip", style: { marginLeft: "6px" } }, "locked") : null];
+  if (type === "quests") return [x.source && x.source.key ? h("span", { class: `chip ${x.source.missing ? "red" : "jade"}`, style: { marginLeft: "6px" }, title: `${x.source.missing ? "Gone from the game" : "From the game"}: ${x.source.path || "unknown script"}${x.source.line ? `:${x.source.line}` : ""}${x.source.place ? ` · place ${x.source.place}` : ""}` }, x.source.missing ? "gone" : "game") : null, Number(x.deadlineDays) > 0 ? h("span", { class: "chip violet", style: { marginLeft: "6px" } }, `${x.deadlineDays}d`) : null, x.locked ? h("span", { class: "chip", style: { marginLeft: "6px" } }, "locked") : null];
   if (type === "events") return h("span", { class: "chip gold", style: { marginLeft: "6px" } }, (x.trigger || {}).kind || "?");
   return null;
 }
@@ -597,9 +623,9 @@ function rows(arr, cols, addLabel, blank) {
       const set = (v) => { if (typeof item === "object") item[c.key] = v; else arr[i] = v; touch(); };
       if (c.options) input = h("select", { onchange: (e) => set(e.target.value) }, c.options.map((o) => h("option", { value: o, selected: o === val }, o)));
       else {
-        input = h("input", { placeholder: c.ph || c.key, list: c.list, class: c.mono ? "mono" : "", type: c.type === "number" ? "number" : "text",
-          oninput: (e) => set(c.type === "number" ? Number(e.target.value) : e.target.value) });
-        input.value = val ?? "";
+        input = h("input", { placeholder: c.ph || c.key, list: c.list, class: c.mono ? "mono" : "", type: c.type === "number" ? "number" : "text", min: c.percent01 ? 0 : c.min, max: c.percent01 ? 100 : c.max, step: c.percent01 ? "any" : c.step,
+          oninput: (e) => { const n = e.target.value === "" ? "" : Number(e.target.value); set(c.percent01 && n !== "" ? Math.max(0, Math.min(100, n)) / 100 : c.type === "number" ? n : e.target.value); } });
+        input.value = c.percent01 && val !== "" && val !== undefined ? Number(val) * 100 : val ?? "";
         if (c.condition) conditionCheck(input);
       }
       line.append(input);
@@ -713,6 +739,7 @@ const EDITORS = {
   quests(f, d) {
     ensure(d, "objectives"); ensure(d, "outcomes"); ensure(d, "tags");
     f.append(
+      h("div", { class: "card" }, h("div", { class: "toolbar" }, h("h3", { style: { margin: 0 } }, "Quest at a glance"), h("span", { class: "chip" }, `${(d.steps || []).length} tracked steps`), h("span", { class: "chip" }, `${(d.outcomes || []).length} outcomes`), Number(d.deadlineDays) > 0 ? h("span", { class: "chip gold" }, `${d.deadlineDays} ${dayWord()} deadline`) : null, h("div", { class: "spacer" }), h("button", { class: "small", onclick: async () => { await syncStoryToBoard(); const card = S.world.board.cards.find((x) => x.link && x.link.type === "quests" && x.link.id === d.id); if (card) { boardSel = card.id; go("board"); renderBoard(); } } }, "Show in storyboard")), h("div", { class: "muted small" }, "Name the quest, add the player steps in order, then define every ending. Use the storyboard to see how it connects to the rest of the story.")),
       h("div", { class: "grid3" }, field(d, "name", "Name"), field(d, "id", "Id (used in conditions)", { mono: true }),
         field(d, "type", "Type", { type: "select", options: ["main", "side", "timed", "world", "sect", "story"] })),
       field(d, "summary", "Starting situation", { type: "textarea" }),
@@ -732,7 +759,7 @@ const EDITORS = {
         h("div", { class: "muted" }, "Kill X, get the drop from a boss, talk to someone... The game reports them (story:Killed, story:Progress) and the last step finishes the quest."),
         h("datalist", { id: "dl-step-targets" }, ...[...S.world.npcs.map((n) => [n.id, n.name]), ...S.world.items.map((n) => [n.id, n.name]), ...S.world.locations.map((n) => [n.id, n.name])].map(([v, l]) => h("option", { value: v }, l))),
         rows(ensure(d, "steps"), [{ key: "kind", options: ["kill", "talk", "drop", "collect", "reach", "use", "custom"], w: "110px" }, { key: "target", ph: "who / where / what (id)", list: "dl-step-targets", w: "1.2fr" },
-          { key: "count", ph: "how many", type: "number", w: "90px" }, { key: "item", ph: "item it drops (drop)", list: "dl-items", w: "1fr" }, { key: "chance", ph: "drop chance 0-1", type: "number", w: "120px" }, { key: "text", ph: "text shown (optional)", w: "1.2fr" }],
+          { key: "count", ph: "how many", type: "number", w: "90px" }, { key: "item", ph: "item it drops (drop)", list: "dl-items", w: "1fr" }, { key: "chance", ph: "drop chance (%)", type: "number", percent01: true, w: "120px" }, { key: "text", ph: "text shown (optional)", w: "1.2fr" }],
           "step", { kind: "kill", target: "", count: 1, item: "", chance: "", text: "" }),
         (d.steps || []).length ? h("ol", { class: "steplist" }, d.steps.map((st) => h("li", {}, stepText(st), stepOdds(st)))) : null,
         (d.steps || []).length ? field(d, "completeWith", "When the last step is done, finish with", { type: "select", options: ["", ...(d.outcomes || []).map((o) => o.id)] }) : null),
@@ -787,7 +814,7 @@ const EDITORS = {
       h("div", { class: "grid4" }, field(d, "kind", "Kind", { type: "select", options: ["", "enemy", "boss", "quest giver", "vendor", "trainer", "other"] }), field(d, "level", "Level", { type: "number" }), field(d, "health", "Health", { type: "number" })),
       ["enemy", "boss"].includes(d.kind) || (d.drops || []).length ? h("div", { class: "card" }, h("h3", {}, "Drops"),
         h("div", { class: "muted" }, "Rolled when this NPC dies (story:Killed). Chance 0-1; a quest id = only drops while that quest is active."),
-        rows(ensure(d, "drops"), [{ key: "item", ph: "item", list: "dl-items", w: "1.2fr" }, { key: "chance", ph: "chance 0-1", type: "number", w: "120px" }, { key: "quest", ph: "only during quest (optional)", list: "dl-quests", w: "1fr" }], "drop", { item: "", chance: 1, quest: "" }),
+        rows(ensure(d, "drops"), [{ key: "item", ph: "item", list: "dl-items", w: "1.2fr" }, { key: "chance", ph: "chance (%)", type: "number", percent01: true, w: "120px" }, { key: "quest", ph: "only during quest (optional)", list: "dl-quests", w: "1fr" }], "drop", { item: "", chance: 1, quest: "" }),
         (d.drops || []).filter((x) => x.item).map((x) => h("div", { class: "muted" }, `${nameIn("items", x.item)}: ${Math.round((Number(x.chance) || 0) * 1000) / 10}%${x.chance > 0 && x.chance < 1 ? ` (about ${Math.round(1 / x.chance)} kills on average, ${Math.ceil(Math.log(0.1) / Math.log(1 - x.chance))} for 90% of players)` : ""}`))) : null,
       field(d, "description", "Who they are ([[Name]] makes a link)", { type: "textarea" }),
       h("label", {}, "Carries"),
@@ -1144,18 +1171,19 @@ async function renderTimeline() {
 // ------------------------------------------------------------------------------------------ pan/zoom canvas helper
 
 function panZoom(canvas, layer, state, onChange, signal, limits) {
+  canvas.style.touchAction = "none";
   if (!signal) { if (canvas._pz) canvas._pz.abort(); canvas._pz = new AbortController(); signal = canvas._pz.signal; }
   const apply = () => { layer.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.z})`; if (onChange) onChange(); };
   apply();
   let pan = null;
-  canvas.addEventListener("mousedown", (e) => {
+  canvas.addEventListener("pointerdown", (e) => {
     if (e.target !== canvas && !e.target.classList.contains("layer") && e.target.tagName !== "svg") return;
     e.preventDefault(); // dragging the background pans; it mustn't highlight text
     pan = { x: e.clientX - state.x, y: e.clientY - state.y };
     canvas.classList.add("panning");
   });
-  window.addEventListener("mousemove", (e) => { if (pan) { state.x = e.clientX - pan.x; state.y = e.clientY - pan.y; apply(); } }, { signal });
-  window.addEventListener("mouseup", () => { pan = null; canvas.classList.remove("panning"); }, { signal });
+  window.addEventListener("pointermove", (e) => { if (pan) { state.x = e.clientX - pan.x; state.y = e.clientY - pan.y; apply(); } }, { signal });
+  window.addEventListener("pointerup", () => { pan = null; canvas.classList.remove("panning"); }, { signal });
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     const r = canvas.getBoundingClientRect();
@@ -1240,6 +1268,84 @@ let boardSel = null, linkFrom = null;
 
 function saveBoard() { return api("PUT", "/api/board", S.world.board).then((r) => pushUndo(r.history)).catch((e) => toast(`Board save failed: ${e.message}`)); }
 
+async function syncStoryToBoard() {
+  if (S.role === "viewer") return toast("Viewers can't change the storyboard");
+  const b = S.world.board;
+  b.cards = b.cards || []; b.links = b.links || [];
+  const existing = new Map(b.cards.filter((c) => c.link && c.link.type && c.link.id).map((c) => [`${c.link.type}:${c.link.id}`, c]));
+  const referenced = { npcs: new Set(), items: new Set(), locations: new Set() };
+  for (const q of S.world.quests || []) {
+    if (q.giver) referenced.npcs.add(q.giver);
+    for (const st of q.steps || []) {
+      if (["kill", "talk", "drop"].includes(st.kind) && st.target) referenced.npcs.add(st.target);
+      if (["drop", "collect", "use"].includes(st.kind) && st.item) referenced.items.add(st.item);
+      if (st.kind === "reach" && st.target) referenced.locations.add(st.target);
+    }
+  }
+  const sources = [
+    ...["npcs", "items", "locations"].flatMap((type) => [...referenced[type]].map((id) => ({ type, item: (S.world[type] || []).find((x) => x.id === id) })).filter((x) => x.item)),
+    ...(S.world.quests || []).map((item) => ({ type: "quests", item })),
+    ...(S.world.events || []).map((item) => ({ type: "events", item })),
+  ];
+  const colOf = (type) => type === "events" ? 2 : type === "quests" ? 1 : 0;
+  const slots = [0, 0, 0];
+  for (const c of b.cards) if (c.link && c.link.type) slots[colOf(c.link.type)] = Math.max(slots[colOf(c.link.type)], Math.floor((Number(c.y) || 0) / 170) + 1);
+  const byKey = new Map(existing), beforeCards = b.cards.length, beforeLinks = b.links.length;
+  for (const { type, item } of sources) {
+    const key = `${type}:${item.id}`;
+    if (byKey.has(key)) continue;
+    const id = `story_${type}_${slugify(item.id)}`;
+    const col = colOf(type), x = 80 + col * 330, y = 110 + slots[col]++ * 170;
+    const text = type === "quests"
+      ? `${item.name}\n${item.type || "quest"}${Number(item.deadlineDays) > 0 ? ` · ${item.deadlineDays} day deadline` : ""}${(item.steps || []).length ? `\n${item.steps.length} steps` : ""}`
+      : type === "events" ? `${item.name}\n${(item.trigger || {}).kind || "event"}${(item.trigger || {}).day !== undefined ? ` · day ${(item.trigger || {}).day}` : ""}`
+      : `${item.name}\n${type === "npcs" ? item.kind || "character" : type === "locations" ? "place" : item.rarity || "item"}`;
+    let uniqueId = id, n = 2; while (b.cards.some((c) => c.id === uniqueId)) uniqueId = `${id}_${n++}`;
+    const card = { id: uniqueId, x, y, w: 240, text, color: type === "events" ? "jade" : type === "quests" ? (item.type === "timed" ? "red" : "gold") : type === "npcs" ? "violet" : "blue", link: { type, id: item.id } };
+    b.cards.push(card); byKey.set(key, card);
+  }
+  const edge = (from, to, label) => {
+    const a = byKey.get(from), z = byKey.get(to);
+    if (a && z && a.id !== z.id && !b.links.some((l) => l.from === a.id && l.to === z.id && l.label === label)) b.links.push({ from: a.id, to: z.id, label });
+  };
+  for (const q of S.world.quests || []) {
+    const from = `quests:${q.id}`;
+    if (q.giver) edge(from, `npcs:${q.giver}`, "given by");
+    for (const st of q.steps || []) {
+      const count = Number(st.count) > 1 ? ` ×${st.count}` : "";
+      if (["kill", "talk", "drop"].includes(st.kind) && st.target) edge(from, `npcs:${st.target}`, `${st.kind}${count}`);
+      if (["collect", "use"].includes(st.kind) && st.item) edge(from, `items:${st.item}`, `${st.kind}${count}`);
+      if (st.kind === "drop" && st.target && st.item) edge(`npcs:${st.target}`, `items:${st.item}`, `${st.chance !== "" && st.chance !== undefined ? `${Math.round(Number(st.chance) * 100)}% ` : ""}drop`);
+      if (st.kind === "reach" && st.target) edge(from, `locations:${st.target}`, "go to");
+    }
+    for (const o of q.outcomes || []) {
+      const label = o.label || o.id || "outcome";
+      for (const id of o.unlocks || []) edge(from, `quests:${id}`, `${label}: unlocks`);
+      for (const id of o.blocks || []) edge(from, `quests:${id}`, `${label}: blocks`);
+      for (const s of o.schedule || []) edge(from, `events:${s.event}`, `${label}: event${Number(s.delay) ? ` +${s.delay}d` : ""}`);
+    }
+    for (const [, dependency] of String(q.startCondition || "").matchAll(/quest\.([a-zA-Z0-9_-]+)/g)) edge(`quests:${dependency}`, from, "required by condition");
+  }
+  for (const ev of S.world.events || []) for (const [, dependency] of String((ev.trigger || {}).condition || "").matchAll(/quest\.([a-zA-Z0-9_-]+)/g)) edge(`quests:${dependency}`, `events:${ev.id}`, "condition");
+  const addedCards = b.cards.length - beforeCards, addedLinks = b.links.length - beforeLinks;
+  if (!addedCards && !addedLinks) return toast("Storyboard already has all quests, events, and their links");
+  await saveBoard();
+  renderBoard();
+  toast(`Added ${addedCards} story cards and ${addedLinks} quest links`);
+}
+function fitStoryboard() {
+  const cards = S.world.board.cards || [];
+  if (!cards.length) { boardView.x = 40; boardView.y = 40; boardView.z = 1; return renderBoard(); }
+  const canvas = document.querySelector(".canvas"), width = canvas && canvas.clientWidth || 800, height = canvas && canvas.clientHeight || 600;
+  const minX = Math.min(...cards.map((c) => Number(c.x) || 0)), minY = Math.min(...cards.map((c) => Number(c.y) || 0));
+  const maxX = Math.max(...cards.map((c) => (Number(c.x) || 0) + (Number(c.w) || 220))), maxY = Math.max(...cards.map((c) => (Number(c.y) || 0) + 130));
+  const scaleX = (width - 64) / Math.max(1, maxX - minX), scaleY = (height - 130) / Math.max(1, maxY - minY);
+  boardView.z = Math.max(0.25, Math.min(1.25, scaleX, scaleY));
+  boardView.x = (width - (maxX - minX) * boardView.z) / 2 - minX * boardView.z;
+  boardView.y = 100 - minY * boardView.z;
+  renderBoard();
+}
+
 // Window listeners that belong to one drawing (a canvas, a set of pins): drawing again removes the old ones.
 function scopeSignal(name) {
   window.__scopes = window.__scopes || {};
@@ -1273,11 +1379,16 @@ function renderBoard() {
   const canvas = h("div", { class: "canvas" });
   const layer = h("div", { class: "layer" });
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+  const marker = document.createElementNS("http://www.w3.org/2000/svg", "marker");
+  marker.setAttribute("id", "story-arrow"); marker.setAttribute("markerWidth", "8"); marker.setAttribute("markerHeight", "8"); marker.setAttribute("refX", "7"); marker.setAttribute("refY", "4"); marker.setAttribute("orient", "auto"); marker.setAttribute("markerUnits", "strokeWidth");
+  const arrow = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  arrow.setAttribute("d", "M0,0 L8,4 L0,8 z"); arrow.setAttribute("fill", "#d8b46a"); marker.append(arrow); defs.append(marker); svg.append(defs);
   layer.append(svg);
   canvas.append(layer);
   const els = {};
   const drawLinks = () => {
-    svg.innerHTML = "";
+    svg.replaceChildren(defs);
     for (const l of b.links) {
       const a = b.cards.find((c) => c.id === l.from), z = b.cards.find((c) => c.id === l.to);
       if (!a || !z) continue;
@@ -1286,6 +1397,7 @@ function renderBoard() {
       const mid = (ax + zx) / 2;
       p.setAttribute("d", `M${ax},${ay} C${mid},${ay} ${mid},${zy} ${zx},${zy}`);
       p.setAttribute("fill", "none"); p.setAttribute("stroke", "#d8b46a"); p.setAttribute("stroke-width", "2"); p.setAttribute("opacity", "0.7");
+      p.setAttribute("marker-end", "url(#story-arrow)");
       svg.append(p);
       if (l.label) {
         const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
@@ -1296,12 +1408,12 @@ function renderBoard() {
     }
   };
   for (const c of b.cards) {
-    const el = h("div", { class: `bcard ${c.color || "gold"} ${boardSel === c.id ? "sel" : ""}`, style: { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w || 220}px` } },
+    const el = h("div", { class: `bcard ${c.color || "gold"} ${boardSel === c.id ? "sel" : ""}`, style: { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w || 220}px` }, role: "button", tabindex: "0", "aria-label": `${String(c.text || "Storyboard card").replace(/\s+/g, " ").slice(0, 120)}. Press Enter to edit.` , onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); boardSel = c.id; editCard(c); } } },
       h("div", { class: "txt" }, c.text),
-      c.link ? h("div", { class: "lnk", onclick: (e) => { e.stopPropagation(); go(c.link.type, c.link.id); } }, `→ ${label(c.link.type)}: ${c.link.id}`) : null);
+      c.link ? h("div", { class: "lnk", onclick: (e) => { e.stopPropagation(); go(c.link.type, c.link.id); } }, `→ ${label(c.link.type)}: ${nameIn(c.link.type, c.link.id) || c.link.id}`) : null);
     els[c.id] = el;
     let drag = null;
-    el.addEventListener("mousedown", (e) => {
+    el.addEventListener("pointerdown", (e) => {
       if (e.target.classList.contains("lnk")) return;
       e.stopPropagation();
       e.preventDefault(); // no text highlighting while dragging
@@ -1318,29 +1430,31 @@ function renderBoard() {
       drag = { x: e.clientX, y: e.clientY, cx: c.x, cy: c.y };
       boardDragging = true;
     });
-    window.addEventListener("mousemove", (e) => {
+    window.addEventListener("pointermove", (e) => {
       if (!drag) return;
       c.x = Math.round(drag.cx + (e.clientX - drag.x) / boardView.z);
       c.y = Math.round(drag.cy + (e.clientY - drag.y) / boardView.z);
       el.style.left = `${c.x}px`; el.style.top = `${c.y}px`;
       drawLinks();
     }, { signal });
-    window.addEventListener("mouseup", () => { if (drag) { const moved = c.x !== drag.cx || c.y !== drag.cy; drag = null; boardDragging = false; if (moved) saveBoard(); } }, { signal });
+    window.addEventListener("pointerup", () => { if (drag) { const moved = c.x !== drag.cx || c.y !== drag.cy; drag = null; boardDragging = false; if (moved) saveBoard(); } }, { signal });
     el.addEventListener("dblclick", () => editCard(c));
     layer.append(el);
   }
   drawLinks();
-  const toolbar = h("div", { class: "toolbar", style: { position: "absolute", top: "12px", left: "12px", zIndex: 3, background: "#0b0d12dd", padding: "8px", borderRadius: "8px" } },
+  const toolbar = h("div", { class: "toolbar", style: { position: "absolute", top: "12px", left: "12px", maxWidth: "calc(100% - 24px)", flexWrap: "wrap", zIndex: 3, background: "#0b0d12dd", padding: "8px", borderRadius: "8px" } },
     h("button", { class: "gold", onclick: () => {
       const id = `c${Date.now().toString(36)}`;
       b.cards.push({ id, x: Math.round((200 - boardView.x) / boardView.z), y: Math.round((140 - boardView.y) / boardView.z), w: 220, text: "New card", color: "gold", link: null });
       boardSel = id; saveBoard(); renderBoard();
     } }, "+ Card"),
+    h("button", { class: "gold", disabled: S.role === "viewer", onclick: syncStoryToBoard }, "Sync quests and events"),
+    h("button", { onclick: fitStoryboard }, "Fit story"),
     h("button", { onclick: () => { if (!boardSel) return toast("Select a card first"); linkFrom = boardSel; toast("Now click the card the arrow goes to"); } }, "→ Arrow from selected"),
     h("button", { onclick: () => { const c = b.cards.find((x) => x.id === boardSel); if (c) editCard(c); } }, "Edit"),
     h("button", { class: "danger", onclick: () => { if (!boardSel) return toast("Click a card first, then Delete (or press the Delete key)"); deleteBoardCard(boardSel); } }, "Delete"),
     h("button", { onclick: () => { const lab = prompt("Remove arrows touching the selected card? Type yes"); if (lab === "yes" && boardSel) { b.links = b.links.filter((l) => l.from !== boardSel && l.to !== boardSel); saveBoard(); renderBoard(); } } }, "Clear arrows"));
-  canvas.append(toolbar, h("div", { class: "hint" }, "Double-click a card to edit it, link it to a quest or event, and colour it · drag cards · drag the background to pan · scroll to zoom"));
+  canvas.append(toolbar, h("div", { class: "hint" }, "Sync quests and events to make a starting map. Select a card and use Edit; drag cards or the background to arrange the story. Scroll to zoom."));
   main.append(canvas);
   panZoom(canvas, layer, boardView, null, signal);
 }
@@ -1351,10 +1465,10 @@ function editCard(c) {
   const color = h("select", {}, ["gold", "jade", "red", "blue", "violet"].map((x) => h("option", { value: x, selected: x === c.color }, x)));
   const width = h("input", { type: "number", value: c.w || 220 });
   const ltype = h("select", {}, types.map((t) => h("option", { value: t, selected: c.link && c.link.type === t }, t ? label(t) : "— no link —")));
-  const lid = h("input", { list: "dl-board-link", value: c.link ? c.link.id : "" });
-  const fillDl = () => datalist("dl-board-link", ltype.value ? S.world[ltype.value].map((x) => ({ value: x.id, label: x.name || x.title })) : []);
+  const lid = h("select", {}, h("option", { value: "" }, "Choose an entry"));
+  const fillDl = () => { lid.innerHTML = ""; lid.append(h("option", { value: "" }, ltype.value ? "Choose an entry" : "No link"), ...(ltype.value ? (S.world[ltype.value] || []).map((x) => h("option", { value: x.id }, x.name || x.title || x.id)) : [])); lid.value = c.link && c.link.type === ltype.value ? c.link.id : ""; };
   ltype.onchange = fillDl; fillDl();
-  modal("Card", [h("label", {}, "Text", txt), h("div", { class: "grid3" }, h("label", {}, "Colour", color), h("label", {}, "Width", width), h("label", {}, "Link to", ltype)), h("label", {}, "Linked entry", lid)], () => {
+  modal("Storyboard card", [h("label", {}, "Story beat / description", txt), h("div", { class: "grid3" }, h("label", {}, "Colour", color), h("label", {}, "Width", width), h("label", {}, "Link to", ltype)), h("label", {}, "Linked entry", lid)], () => {
     c.text = txt.value; c.color = color.value; c.w = Number(width.value) || 220;
     c.link = ltype.value && lid.value ? { type: ltype.value, id: lid.value } : null;
     saveBoard(); renderBoard();
@@ -1375,7 +1489,10 @@ function modal(title, body, onOk, okText = "Save") {
 async function openShare() {
   if (!S.host) {
     const name = h("input", { value: S.me.name });
-    return modal("You", [h("p", { class: "muted" }, "You're a guest on someone else's Fatewright. Your edits save to their world live."), h("label", {}, "Your name", name)], () => {
+    const username = h("input", { maxlength: 24, autocomplete: "username", placeholder: "3–24 letters, numbers, . _ -" });
+    const password = h("input", { type: "password", maxlength: 128, autocomplete: "new-password", placeholder: "At least 10 characters" });
+    return modal("You", [h("p", { class: "muted" }, "Your account is stored on the host's Fatewright PC. Sign in with the current session code on a new device to keep this approved identity and team."), h("label", {}, "Your name", name), h("h3", {}, "Save your account"), h("label", {}, "Username", username), h("label", {}, "Password", password),
+      h("button", { class: "small", onclick: async () => { try { const r = await api("POST", "/api/account/claim", { username: username.value, password: password.value }); toast(`Account ${r.username} saved for this game`); username.value = ""; password.value = ""; } catch (e) { toast(e.message); } } }, "Save account")], () => {
       S.me.name = name.value.trim() || "Guest"; localStorage.setItem("kl-name", S.me.name); sendPresence();
     });
   }

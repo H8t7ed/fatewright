@@ -33,6 +33,7 @@ const COLLECTIONS = {
   decisions: "Decisions: { id, title, decision, alternatives, why, approvedBy, at (ms), links: ['<type>:<id>'], status: proposed|decided|replaced }",
   snapshots: "Snapshots of the game's numbers at a version: { id, name, version, at (ms), data: { <type>: { <id>: { <field>: value } } } }",
   targets: "Balance targets: { id, text, kind: tier-step|kill-time|kit-ratio|cap, group, value, tolerance, notes }",
+  playtests: "Local playtest reports: { id, title, steps, device, version (Fatewright app), projectVersion?, screenshot?, status: open|resolved, by, byToken, created, resolvedBy? }",
 };
 const OUTCOME_KINDS = ["completed", "failed", "ignored", "expired", "alternative"];
 // Outcome: { id, label, kind, description, effects: [{ target, op: set|add, value }], memories: [{ npc, key, text }],
@@ -43,7 +44,7 @@ function emptyWorld() {
   return {
     meta: { name: "New game", dayName: "day", version: 1, places: [], gameId: "" },
     variables: [], quests: [], events: [], npcs: [], factions: [], locations: [], races: [], items: [], lore: [], dialogues: [], comments: [], notes: [],
-    maps: [], cards: [], templates: [], passes: [], abilities: [], suggestions: [], loadouts: [], decisions: [], snapshots: [], targets: [],
+    maps: [], cards: [], templates: [], passes: [], abilities: [], suggestions: [], loadouts: [], decisions: [], snapshots: [], targets: [], playtests: [],
     board: { cards: [], links: [] },
     plans: [],
   };
@@ -574,9 +575,10 @@ function simulate(world, plan = {}) {
     }
     // 3b. conversations the player has today
     for (const t of talks) {
-      if ((Number(t.day) || 0) !== s.day) continue;
+      if (t.day !== "auto" && (Number(t.day) || 0) !== s.day) continue;
       const d = (world.dialogues || []).find((x) => x.id === t.dialogue);
       if (!d) { push("warning", `dialogue "${t.dialogue}" doesn't exist`); continue; }
+      if ((d.once !== false || t.day === "auto") && s.events[`dialogue:${d.id}`]) continue;
       if (d.startCondition && !cond(d.startCondition, s)) { push("warning", `${d.name}: can't start yet (${d.startCondition})`); continue; }
       runDialogue(world, s, d, [...(t.path || [])], push);
     }
@@ -618,41 +620,65 @@ function compare(world, plan) {
 function explore(world, opts = {}) {
   const days = Number(opts.days) || 60;
   const max = Math.min(5000, Number(opts.max) || 1500);
-  const options = world.quests.map((q) => ["", ...(q.outcomes || []).filter((o) => o.kind !== "expired" && o.kind !== "ignored").map((o) => o.id)]);
-  const total = options.reduce((a, o) => a * o.length, 1);
-  const runs = [];
+  const quests = world.quests || [];
+  const dialogues = world.dialogues || [];
+  const options = quests.map((q) => ["", ...(q.outcomes || []).filter((o) => o.kind !== "expired" && o.kind !== "ignored").map((o) => o.id)]);
+  const dialoguePaths = (d) => {
+    const nodes = Object.fromEntries((d.nodes || []).map((n) => [n.id, n]));
+    const paths = [[]], seenPaths = new Set(["[]"]), budget = 256;
+    const walk = (nodeId, path, visited, depth) => {
+      if (depth >= 30 || !nodes[nodeId]) return;
+      const node = nodes[nodeId];
+      if (visited.has(nodeId)) return;
+      const nextVisited = new Set(visited).add(nodeId);
+      for (const choice of node.choices || []) {
+        const nextPath = [...path, choice.id], key = JSON.stringify(nextPath);
+        if (!seenPaths.has(key)) { seenPaths.add(key); paths.push(nextPath); }
+        walk(choice.next, nextPath, nextVisited, depth + 1);
+        if (paths.length >= budget) return;
+      }
+      if (node.next) walk(node.next, path, nextVisited, depth + 1);
+    };
+    walk(d.start || (d.nodes || [])[0]?.id, [], new Set(), 0);
+    return paths;
+  };
+  const talkOptions = dialogues.map((d) => [null, ...dialoguePaths(d).map((path) => ({ dialogue: d.id, day: "auto", path }))]);
+  const allOptions = [...options, ...talkOptions];
+  const total = allOptions.reduce((a, o) => Math.min(Number.MAX_SAFE_INTEGER, a * o.length), 1);
   const pick = (idx) => {
     const choices = {};
-    world.quests.forEach((q, i) => { if (idx[i]) choices[q.id] = { outcome: idx[i], day: 0 }; });
-    return choices;
+    quests.forEach((q, i) => { if (idx[i]) choices[q.id] = { outcome: idx[i], day: 0 }; });
+    const talks = dialogues.map((_, i) => idx[quests.length + i]).filter(Boolean);
+    return { choices, dialogues: talks };
   };
   const combos = [];
   if (total <= max) {
-    const rec = (i, acc) => { if (i === options.length) return combos.push([...acc]); for (const o of options[i]) { acc.push(o); rec(i + 1, acc); acc.pop(); } };
+    const rec = (i, acc) => { if (i === allOptions.length) return combos.push([...acc]); for (const o of allOptions[i]) { acc.push(o); rec(i + 1, acc); acc.pop(); } };
     rec(0, []);
   } else {
-    for (let n = 0; n < max; n++) combos.push(options.map((o) => o[Math.floor(Math.random() * o.length)]));
+    for (let n = 0; n < max; n++) combos.push(allOptions.map((o) => o[Math.floor(Math.random() * o.length)]));
   }
   const reached = { quests: {}, outcomes: {}, events: {} };
   const endings = {};
   for (const c of combos) {
-    const r = simulate(world, { days, choices: pick(c) });
+    const plan = pick(c);
+    const r = simulate(world, { days, ...plan });
     for (const [q, st] of Object.entries(r.final.quests)) {
       if (st !== "not_started") reached.quests[q] = true;
       reached.outcomes[`${q}:${st}`] = true;
     }
     for (const [e, v] of Object.entries(r.final.events)) if (v) reached.events[e] = true;
-    const key = JSON.stringify(r.final.quests);
-    if (!endings[key]) endings[key] = { quests: r.final.quests, vars: r.final.vars, count: 0, example: pick(c) };
+    const key = JSON.stringify(r.final);
+    if (!endings[key]) endings[key] = { ...r.final, count: 0, example: plan };
     endings[key].count++;
-    runs.push(1);
   }
   const never = [];
-  for (const q of world.quests) {
+  for (const q of quests) {
     if (!reached.quests[q.id]) never.push({ kind: "quest", id: q.id, text: `${q.name} never becomes available` });
     for (const o of q.outcomes || []) if (!reached.outcomes[`${q.id}:${o.id}`]) never.push({ kind: "outcome", id: q.id, text: `${q.name} → ${o.label || o.id} never happens` });
   }
-  for (const e of world.events) if (!reached.events[e.id]) never.push({ kind: "event", id: e.id, text: `${e.name} never happens` });
+  for (const e of world.events || []) if (!reached.events[e.id]) never.push({ kind: "event", id: e.id, text: `${e.name} never happens` });
+  for (const d of dialogues) if (!reached.events[`dialogue:${d.id}`]) never.push({ kind: "dialogue", id: d.id, text: `${d.name} never happens` });
   return { tried: combos.length, total, sampled: total > max, days, never, endings: Object.values(endings).sort((a, b) => b.count - a.count) };
 }
 

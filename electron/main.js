@@ -59,7 +59,20 @@ global.fwElectron = {
   check: async () => { if (autoUpdater) { try { await autoUpdater.checkForUpdates(); } catch (e) { updates.error = String(e.message || e); } } return { ...updates }; },
   install: async () => {
     if (!autoUpdater) return { ok: false, error: updates.error || "updates need the installed app" };
-    if (updates.ready) { quitting = true; setTimeout(() => autoUpdater.quitAndInstall(false, true), 400); return { ok: true, restarting: true }; }
+    if (updates.ready) {
+      const guests = await connectedGuestCount();
+      if (guests) {
+        const options = {
+          type: "warning", title: "Restart Fatewright?",
+          message: `Restart to install Fatewright ${updates.latest}?`,
+          detail: `${guests} ${guests === 1 ? "guest is" : "guests are"} connected and will be disconnected.`,
+          buttons: ["Restart now", "Later"], defaultId: 1, cancelId: 1,
+        };
+        const result = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+        if (result.response !== 0) return { ok: false, cancelled: true };
+      }
+      quitting = true; setTimeout(() => autoUpdater.quitAndInstall(false, true), 400); return { ok: true, restarting: true, to: updates.latest };
+    }
     updates.installing = true; autoUpdater.downloadUpdate().catch(() => {}); return { ok: true, downloading: true };
   },
   restart: () => { quitting = true; app.relaunch(); app.exit(0); },
@@ -68,17 +81,53 @@ global.fwElectron = {
 // ------------------------------------------------------------------ the server
 function alreadyRunning() {
   return new Promise((resolve) => {
-    const req = http.get(`${URL}api/version`, { timeout: 800 }, (res) => { res.resume(); resolve(res.statusCode === 200); });
+    const req = http.get(`${URL}api/version`, { timeout: 800 }, (res) => {
+      let data = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { data += chunk; });
+      res.on("end", () => {
+        try { const v = JSON.parse(data); resolve(res.statusCode === 200 && typeof v.version === "number" && typeof v.project === "string"); }
+        catch { resolve(false); }
+      });
+    });
     req.on("error", () => resolve(false)); req.on("timeout", () => { req.destroy(); resolve(false); });
   });
 }
+function connectedGuestCount() {
+  return new Promise((resolve) => {
+    const req = http.get(`${URL}api/guests`, { timeout: 1200 }, (res) => {
+      let data = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { data += chunk; });
+      res.on("end", () => {
+        try { const body = JSON.parse(data); resolve((body.online || []).filter((p) => p.role !== "host").length); }
+        catch { resolve(0); }
+      });
+    });
+    req.on("error", () => resolve(0));
+    req.on("timeout", () => { req.destroy(); resolve(0); });
+  });
+}
 async function startServer() {
-  if (await alreadyRunning()) return; // a Fatewright started some other way is already up: use it
+  if (await alreadyRunning()) return true; // a Fatewright started some other way is already up: use it
   process.env.FATE_DATA = dataFolder();
   process.env.FATE_BIN = path.join(app.getPath("userData"), "bin");
   fs.mkdirSync(process.env.FATE_DATA, { recursive: true });
-  require(path.join(ROOT, "server.js"));
-  for (let i = 0; i < 60 && !(await alreadyRunning()); i++) await new Promise((r) => setTimeout(r, 150));
+  try {
+    await new Promise((resolve, reject) => {
+      global.fwServerStarted = () => { global.fwServerStarted = null; global.fwServerError = null; resolve(); };
+      global.fwServerError = (e) => { global.fwServerStarted = null; global.fwServerError = null; reject(e); };
+      try { require(path.join(ROOT, "server.js")); } catch (e) { reject(e); }
+    });
+  } catch (e) {
+    const reason = e.code === "EADDRINUSE"
+      ? `Port ${PORT} is already being used by another app. Close that app and start Fatewright again.`
+      : `Fatewright couldn't start its local server: ${e.message || e}`;
+    dialog.showErrorBox("Fatewright couldn't start", reason);
+    app.quit();
+    return false;
+  }
+  return true;
 }
 
 // ------------------------------------------------------------------ the window
@@ -156,7 +205,7 @@ app.on("second-instance", show); // opening Fatewright again brings this window 
 app.on("before-quit", () => { quitting = true; });
 app.whenReady().then(async () => {
   setupUpdates();
-  await startServer();
+  if (!await startServer()) return;
   if (process.env.FATE_SMOKE) { // test run: is the server up inside the app? (no window, no tray)
     const up = await alreadyRunning();
     console.log(`FATE_SMOKE server=${up} data=${process.env.FATE_DATA} updates=${JSON.stringify(global.fwElectron.state())}`);

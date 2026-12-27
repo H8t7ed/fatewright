@@ -211,7 +211,12 @@ function studioMap(w, { file, placeId, placeName, bounds, pins, width, height, a
   m.studio = { placeId, area: area || undefined, bounds, width, height, at: Date.now(), islands: islands.map((i) => ({ name: i.name, minX: i.minX, maxX: i.maxX, minZ: i.minZ, maxZ: i.maxZ, location: islandLoc.get(i).id })) };
   return { map: id, pins: out.length, npcPlaced, questsPlaced, unmatched };
 }
-const pendingScans = new Map(); // "<project>:<scanId>" -> parts of a big Studio scan // place id -> [{ kind: "open", path, line }]
+const pendingScans = new Map(); // "<project>:<scanId>" -> bounded parts of a big Studio scan
+let pendingScanBytes = 0;
+const MAX_PENDING_SCANS = 8, MAX_PENDING_SCAN_BYTES = 256 * 1024 * 1024, MAX_SCAN_BYTES = 128 * 1024 * 1024, MAX_SCAN_PARTS = 5000;
+setInterval(() => {
+  for (const [key, scan] of pendingScans) if (Date.now() - scan.t > 2 * 60e3) { pendingScanBytes -= scan.bytes; pendingScans.delete(key); }
+}, 30e3).unref();
 function openProject(id) {
   core.setCurrent(id);
   world = core.load(id);
@@ -241,11 +246,11 @@ function roleOf(req, url) {
   if (isLocal(req)) return "host";
   const c = (req.headers["x-fate-code"] || url.searchParams.get("code") || "").toString().toUpperCase();
   const codeRole = c && c === EDIT_CODE ? "editor" : c && c === SUGGEST_CODE ? "suggester" : c && c === VIEW_CODE ? "viewer" : null;
-  if (!codeRole) { if (c && !req._wrongCounted) { req._wrongCounted = true; shield.wrongCode(req); } return null; }
   const token = req.headers["x-fate-guest"] || url.searchParams.get("guest") || "";
   let name = (req.headers["x-fate-name"] || url.searchParams.get("name") || "").toString();
   try { name = decodeURIComponent(name); } catch { /* not encoded */ }
   const role = guests.resolve(codeRole, token, name, appsettings.get().joinApproval, P.id);
+  if (!role && !codeRole && c && !req._wrongCounted) { req._wrongCounted = true; shield.wrongCode(req); }
   for (const k of guests.takeNew()) { broadcastHost("knock", { token: k.token, name: k.name, codeRole: k.codeRole, project: k.project, game: world.meta.name }); notifyDiscord(`🚪 ${k.name} wants to join ${world.meta.name}`); }
   return role;
 }
@@ -333,6 +338,30 @@ function forGuest(w, role, who) {
   if (meta.config) delete meta.config.discordWebhook;
   return { ...w, meta, suggestions, passes: (w.passes || []).map((ps) => (ps.applied ? { ...ps, applied: { ...ps.applied, results: undefined } } : ps)) };
 }
+function redactMetaForGuest(meta) {
+  if (!meta || typeof meta !== "object") return meta;
+  const out = JSON.parse(JSON.stringify(meta));
+  if (out.scan) delete out.scan.folder;
+  if (out.config) delete out.config.discordWebhook;
+  for (const p of out.testPlaces || []) delete p.file;
+  return out;
+}
+function redactHistoryForGuest(entry) {
+  const out = JSON.parse(JSON.stringify(entry));
+  const walk = (x) => {
+    if (!x || typeof x !== "object") return;
+    if (Array.isArray(x)) { for (const v of x) walk(v); return; }
+    if (x.meta && typeof x.meta === "object") x.meta = redactMetaForGuest(x.meta);
+    for (const v of Object.values(x)) walk(v);
+  };
+  if (out.kind === "meta") {
+    if (out.before) out.before = redactMetaForGuest(out.before);
+    if (out.after) out.after = redactMetaForGuest(out.after);
+    if (out.meta) out.meta = redactMetaForGuest(out.meta);
+  }
+  walk(out);
+  return out;
+}
 // Extra backups (Settings > Data): a copy of every game in another folder, on a schedule.
 const backupStateFile = path.join(core.DATA_DIR, "backup-state.json");
 function runBackup(force) {
@@ -374,9 +403,17 @@ const projectVersion = (id) => (id === P.id ? version : Math.floor(fs.statSync(c
 
 function readBody(req, limit = 25e6) {
   return new Promise((resolve, reject) => {
-    let data = "";
-    req.on("data", (c) => { data += c; if (data.length > limit) req.destroy(); });
-    req.on("end", () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
+    let data = "", tooLarge = false;
+    req.on("data", (c) => {
+      if (tooLarge) return;
+      data += c;
+      if (data.length > limit) { tooLarge = true; data = ""; }
+    });
+    req.on("end", () => {
+      if (tooLarge) { const e = new Error(`Request is too large (limit ${Math.floor(limit / 1e6)} MB).`); e.statusCode = 413; reject(e); return; }
+      try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); }
+    });
+    req.on("error", reject);
   });
 }
 
@@ -448,6 +485,17 @@ async function handle(req, res) {
     }
     if (!p.startsWith("/api/")) return serveFile(res, PUBLIC, p === "/" ? "index.html" : p);
 
+    // Account login is available before the guest-token approval check, so an approved person
+    // can recover that identity on a new device without creating a second pending guest.
+    if (p === "/api/account/login" && req.method === "POST") {
+      const b = await readBody(req, 4096);
+      const account = guests.loginAccount(b.username, b.password);
+      if (!account) return send(res, 401, { error: "That username or password is incorrect." });
+      const savedRole = guests.list(P.id).people.find((g) => g.token === account.token)?.role;
+      if (!savedRole || savedRole === "denied") return send(res, 403, { error: "This account has not been approved for this game." });
+      return send(res, 200, { ok: true, token: account.token, name: account.name, username: account.username });
+    }
+
     const role = roleOf(req, url);
     if (p === "/api/hello") return send(res, 200, { app: updater.current(), host: role === "host", role, ok: !!role && !["pending", "denied", "busy"].includes(role), busy: role === "busy", pending: role === "pending", denied: role === "denied", version });
     if (role === "busy") return send(res, 429, { error: "Too many people are waiting to join right now: try again in a minute." });
@@ -488,8 +536,47 @@ async function handle(req, res) {
     if (p === "/api/version") return send(res, 200, { version, project: P.id });
     if (p === "/api/world" && req.method === "GET") return send(res, 200, { version, role, project: P.id, world: role === "host" ? world : forGuest(world, role, who), collections: core.collectionsOf(world), outcomeKinds: core.OUTCOME_KINDS });
 
+    // Playtest notes are collaboration reports: any signed-in role may file one; editors/host resolve them.
+    if (p === "/api/playtests" && req.method === "GET") return send(res, 200, (world.playtests || []).map(({ byToken, ...report }) => role === "host" ? { ...report, byToken } : report));
+    if (p === "/api/playtests" && req.method === "POST") {
+      const b = await readBody(req, 8e6);
+      const title = String(b.title || "").trim().slice(0, 120);
+      const steps = String(b.steps || "").trim().slice(0, 5000);
+      if (!title || !steps) return send(res, 400, { error: "Add a short title and steps to reproduce." });
+      let screenshot = "";
+      if (b.screenshotDataUrl) {
+        const match = /^data:image\/(png|jpe?g|webp);base64,([a-z0-9+/=]+)$/i.exec(String(b.screenshotDataUrl));
+        if (!match) return send(res, 400, { error: "Screenshot must be a PNG, JPG or WebP image." });
+        const bytes = Buffer.from(match[2], "base64");
+        if (bytes.length > 5 * 1024 * 1024) return send(res, 413, { error: "Screenshots must be 5 MB or smaller." });
+        const ext = match[1].toLowerCase().replace("jpeg", "jpg");
+        const dir = path.join(P.dir, "uploads"); fs.mkdirSync(dir, { recursive: true });
+        screenshot = `playtest_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}.${ext}`;
+        fs.writeFileSync(path.join(dir, screenshot), bytes);
+      }
+      const report = { id: `pt_${crypto.randomBytes(8).toString("hex")}`, title, steps, device: String(b.device || "Unknown device").slice(0, 160), version: updater.current(), projectVersion: String(world.meta.version || ""), screenshot, status: "open", by: author, byToken: who, created: Date.now() };
+      world.playtests = world.playtests || []; world.playtests.unshift(report); world.playtests = world.playtests.slice(0, 1000);
+      commit({ kind: "item", type: "playtests", item: report, author });
+      return send(res, 200, { ok: true, report });
+    }
+    if (p === "/api/playtests/status" && req.method === "POST") {
+      if (editOnly()) return;
+      const b = await readBody(req, 4096);
+      const report = (world.playtests || []).find((x) => x.id === b.id);
+      if (!report) return send(res, 404, { error: "Playtest report not found." });
+      if (!["open", "resolved"].includes(b.status)) return send(res, 400, { error: "Status must be open or resolved." });
+      report.status = b.status; report.resolvedBy = b.status === "resolved" ? author : ""; report.resolvedAt = b.status === "resolved" ? Date.now() : 0;
+      commit({ kind: "item", type: "playtests", item: report, author });
+      return send(res, 200, { ok: true, report });
+    }
+
     // the people who joined (host only): approve, change role, remove
     if (p === "/api/guests") { if (hostOnly()) return; return send(res, 200, { ...guests.list(P.id), game: world.meta.name, approval: appsettings.get().joinApproval, online: presence() }); }
+    if (p === "/api/account/claim" && req.method === "POST") {
+      if (role === "host") return send(res, 400, { error: "Host accounts are managed by this PC." });
+      try { const b = await readBody(req, 4096); return send(res, 200, { ok: true, ...guests.claimAccount(who, b.username, b.password, P.id, role) }); }
+      catch (e) { return send(res, 400, { error: e.message }); }
+    }
     if (p === "/api/guests/team" && req.method === "POST") { // a person's team and areas in this game
       if (hostOnly()) return;
       const b = await readBody(req);
@@ -953,18 +1040,26 @@ async function handle(req, res) {
     const AREA = { quests: "story", events: "story", dialogues: "story", lore: "story", variables: "story", notes: "story", plans: "story", npcs: "world", factions: "world", locations: "world", races: "world", items: "world", maps: "world", cards: "design", templates: "design", decisions: "design", passes: "balance", abilities: "balance", loadouts: "balance", targets: "balance", snapshots: "balance" };
     const areaOf = (type) => AREA[type] || ((world.meta.tabs || []).some((t) => t.id === type) ? "world" : "design");
     let effRole = role;
+    const actorTeam = role === "editor" && who ? guests.teamOf(who, P.id) : null;
     if (req.headers["x-fate-ai"] && role === "host") {
       const acc = (world.meta.config && world.meta.config.aiAccess) || "edit";
       if (acc === "read" && req.method !== "GET" && /^\/api\/(item|items|meta|board|plans|scan|design)\b/.test(p)) return send(res, 403, { error: "In this game the AI may only read (Team > Connect your AI)" });
       if (acc === "suggest" && /^\/api\/item\//.test(p) && !/^\/api\/item\/comments/.test(p)) effRole = "suggester"; // its changes wait for the owner
     }
     if (role === "editor" && who) {
-      const team = guests.teamOf(who, P.id), im = /^\/api\/item\/([a-z]+)/.exec(p);
-      if (team && team.areas.length && im && im[1] !== "comments" && !team.areas.includes(areaOf(im[1]))) effRole = "suggester"; // outside their areas: it waits for the owner
+      const im = /^\/api\/item\/([a-z]+)/.exec(p);
+      if (actorTeam && actorTeam.areas.length && im && im[1] !== "comments" && !actorTeam.areas.includes(areaOf(im[1]))) effRole = "suggester"; // outside their areas: it waits for the owner
     }
     if (effRole === "suggester") {
       const sm = /^\/api\/item\/([a-z]+)(?:\/(.+))?$/.exec(p);
-      if (sm && sm[1] === "comments" && req.method === "PUT") { /* comments go straight in: fall through */ }
+      if (sm && sm[1] === "comments" && req.method === "PUT") {
+        const b = await readBody(req);
+        if (!b.id || !b.target) return send(res, 400, { error: "a comment needs an id and target" });
+        if ((world.comments || []).some((x) => x.id === b.id)) return send(res, 403, { error: "suggesters can add comments but can't edit or resolve existing comments" });
+        const item = core.upsert(world, "comments", { ...b, author, resolved: false });
+        const entry = commit({ kind: "item", type: "comments", id: item.id, author, item }, { kind: "item", type: "comments", id: item.id, before: null, after: item });
+        return send(res, 200, { ok: true, item, version, history: entry.n });
+      }
       else if (sm && (req.method === "PUT" || req.method === "DELETE")) {
         const type = sm[1];
         if (!core.collectionsOf(world)[type]) return send(res, 400, { error: `unknown collection ${type}` });
@@ -1074,7 +1169,16 @@ async function handle(req, res) {
     for (const kind of ["board", "meta", "plans"]) {
       if (p === `/api/${kind}` && req.method === "PUT") {
         if (editOnly()) return;
+        if (actorTeam && actorTeam.areas.length) {
+          const area = kind === "board" ? "design" : kind === "plans" ? "story" : null;
+          if (area && !actorTeam.areas.includes(area)) return send(res, 403, { error: `your team can only edit ${actorTeam.areas.join(", ")}` });
+        }
         const b = await readBody(req);
+        if (kind === "meta" && actorTeam && actorTeam.areas.length) {
+          const metaArea = { design: "design", tabs: "world", categories: "world", itemKinds: "world", calcRules: "balance", places: "game", gameId: "game", name: "game", profile: "game" };
+          const outside = Object.keys(b).find((k) => !metaArea[k] || !actorTeam.areas.includes(metaArea[k]));
+          if (outside) return send(res, 403, { error: `your team can't change this game setting (${outside})` });
+        }
         if (kind === "meta" && role !== "host") {
           for (const k of ["locks", "config", "allowCodeEdits", "scan", "combat", "combatByPlace", "testPlaces"]) delete b[k]; // host-only parts of the game's settings
           if (b.design && locked("board")) return;
@@ -1089,12 +1193,25 @@ async function handle(req, res) {
     }
 
     // history / undo / restore
-    if (p === "/api/history") return send(res, 200, P.hist.list({ type: url.searchParams.get("type"), id: url.searchParams.get("id"), limit: Number(url.searchParams.get("limit")) || 200 }));
+    if (p === "/api/history" && req.method === "GET") {
+      const entries = P.hist.list({ type: url.searchParams.get("type"), id: url.searchParams.get("id"), limit: Number(url.searchParams.get("limit")) || 200 });
+      return send(res, 200, role === "host" ? entries : entries.map(redactHistoryForGuest));
+    }
     if (p === "/api/restore" && req.method === "POST") {
       if (editOnly()) return;
       const b = await readBody(req);
       const entry = P.hist.get(b.n);
       if (!entry) return send(res, 404, { error: "no such change" });
+      if (role !== "host") {
+        if (["meta", "scan"].includes(entry.kind)) return send(res, 403, { error: "only the host can restore game settings or scan results" });
+        const restoreType = entry.type || (entry.kind === "board" ? "cards" : entry.kind === "plans" ? "plans" : "");
+        if (restoreType === "templates" && locked("templates")) return;
+        if (entry.kind === "board" && locked("board")) return;
+        if (restoreType === "passes" && world.meta.config && world.meta.config.hostApprovesPasses) return send(res, 403, { error: "only the host can restore rebalance passes in this game" });
+        const team = who && guests.teamOf(who, P.id);
+        if (team && team.areas.length && restoreType && !team.areas.includes(areaOf(restoreType)))
+          return send(res, 403, { error: `your team can only restore changes in ${team.areas.join(", ")}` });
+      }
       const done = applySnapshot(entry, b.side === "after" ? "after" : "before", author);
       return send(res, 200, { ok: true, history: done.n });
     }
@@ -1118,6 +1235,8 @@ async function handle(req, res) {
       const b = await readBody(req, 120e6);
       const mm = /^data:(image\/(png|jpe?g|webp|gif)|video\/(mp4|webm|quicktime));base64,(.+)$/.exec(b.dataUrl || "");
       if (!mm) return send(res, 400, { error: "send an image (png, jpg, webp, gif) or a video (mp4, webm, mov)" });
+      const fileBytes = Buffer.byteLength(mm[4], "base64");
+      if (fileBytes > 80 * 1024 * 1024) return send(res, 413, { error: "Files must be 80 MB or smaller." });
       const ext = mm[2] ? (mm[2] === "jpeg" ? "jpg" : mm[2]) : mm[3] === "quicktime" ? "mov" : mm[3];
       const dir = path.join(P.dir, "uploads");
       fs.mkdirSync(dir, { recursive: true });
@@ -1178,14 +1297,16 @@ async function handle(req, res) {
     // Roblox: the Studio plugin finds its project from the place it's in, pulls the story + runtime,
     // sends scans of the game's quests and picks up "open this script" requests from the app.
     if (p.startsWith("/api/roblox/")) {
-      if (req.headers["x-fate-plugin"]) pluginSeen = { at: Date.now(), version: String(req.headers["x-fate-plugin"]).slice(0, 20), place: String(url.searchParams.get("place") || ""), name: String(url.searchParams.get("name") || "").slice(0, 80) };
+      if (role === "host" && req.headers["x-fate-plugin"]) pluginSeen = { at: Date.now(), version: String(req.headers["x-fate-plugin"]).slice(0, 20), place: String(url.searchParams.get("place") || ""), name: String(url.searchParams.get("name") || "").slice(0, 80) };
       const placeId = String(url.searchParams.get("place") || "");
       const gameId = String(url.searchParams.get("game") || "");
       const placeName = String(url.searchParams.get("name") || "");
       const pid = role !== "host" ? P.id : url.searchParams.get("project") || (placeId || gameId ? core.projectForPlace(placeId, gameId, placeName) : P.id);
       if (p === "/api/roblox/runtime") return serveFile(res, ROBLOX, "StoryRuntime.luau");
       if (p === "/api/roblox/hello") {
-        const list = core.listProjects().filter((x) => !x.archived).map((x) => ({ id: x.id, name: x.name }));
+        const list = role === "host"
+          ? core.listProjects().filter((x) => !x.archived).map((x) => ({ id: x.id, name: x.name }))
+          : [{ id: P.id, name: world.meta.name }];
         const proj = pid ? core.listProjects().find((x) => x.id === pid) : null;
         return send(res, 200, { project: proj ? { id: proj.id, name: proj.name, place: (proj.places.find((pl) => String(pl.placeId) === placeId) || {}).name || (placeId === "0" ? "unpublished place" : "") } : null, projects: list, open: P.id });
       }
@@ -1193,6 +1314,8 @@ async function handle(req, res) {
         if (editOnly()) return;
         const b = await readBody(req);
         const id = String(b.project || "");
+        if (role !== "host" && id !== P.id) return send(res, 403, { error: "a guest can't link a Studio place to another project" });
+        if (role !== "host" && locked("gameSettings")) return;
         if (!core.listProjects().some((x) => x.id === id)) return send(res, 404, { error: "no such project" });
         if (!placeId || placeId === "0") return send(res, 400, { error: "publish the place first (File > Publish to Roblox) so it has a Place ID" });
         withProject(id, (w) => {
@@ -1212,6 +1335,7 @@ async function handle(req, res) {
         return send(res, 200, core.exportLuau(w), "text/plain", { "X-Fate-Version": String(projectVersion(pid)) });
       }
       if (p === "/api/roblox/poll") {
+        if (role !== "host") return send(res, 403, { error: "only the host's Studio plugin can poll for commands" });
         const pidKey = String(req.headers["x-fate-plugin-id"] || "").slice(0, 64);
         if (pidKey) {
           const q = (k, n = 300) => String(url.searchParams.get(k) || "").slice(0, n);
@@ -1221,13 +1345,13 @@ async function handle(req, res) {
         }
         const live = [...pluginHealth.entries()].filter(([, v]) => v.place === placeId && Date.now() - v.at < 20000).sort((a, b) => a[1].first - b[1].first);
         const mainScanner = !pidKey || !live.length || live[0][0] === pidKey;
-        const cmds = mainScanner || true ? [...(pluginCommands.get(placeId) || []), ...(pluginCommands.get("any") || [])] : [];
-        pluginCommands.delete(placeId); pluginCommands.delete("any");
+        const cmds = mainScanner ? [...(pluginCommands.get(placeId) || []), ...(pluginCommands.get("any") || [])] : [];
+        if (mainScanner) { pluginCommands.delete(placeId); pluginCommands.delete("any"); }
         const pw = pid === P.id ? world : core.load(pid);
         return send(res, 200, { version: projectVersion(pid), project: pid, commands: cmds, scanMode: (pw.meta.config && pw.meta.config.scanMode) || "watch", readOnly: !!(pw.meta.config && pw.meta.config.readOnly), mainScanner, others: Math.max(0, live.length - 1), needFull: !lastScanInput.has(pid), skip: skipList(pw) });
       }
       if (p === "/api/roblox/mapshot" && req.method === "POST") { // top-down picture + islands/NPC positions from the plugin
-        if (editOnly()) return;
+        if (hostOnly()) return;
         const b = await readBody(req, 40e6);
         const k = `${pid}:${b.shotId}`;
         const got = pendingShots.get(k) || { data: [], pins: [], t: Date.now() };
@@ -1248,32 +1372,59 @@ async function handle(req, res) {
         return send(res, 200, { ok: true, file, ...result });
       }
       if (p === "/api/roblox/scan" && req.method === "POST") {
-        if (editOnly()) return;
+        if (hostOnly()) return;
         const b = await readBody(req, 80e6);
         // big places arrive in parts: { scanId, part, parts } (Studio limits how much one request can carry)
         if (b.scanId && Number(b.parts) > 1) {
-          const key = `${pid}:${b.scanId}`;
-          const got = pendingScans.get(key) || { scripts: [], instances: [], npcs: [], paths: [], seen: new Set(), t: Date.now() };
-          got.scripts.push(...(Array.isArray(b.scripts) ? b.scripts : []));
-          got.instances.push(...(Array.isArray(b.instances) ? b.instances : []));
-          got.npcs.push(...(Array.isArray(b.npcs) ? b.npcs : []));
-          got.paths.push(...(Array.isArray(b.paths) ? b.paths : []));
-          got.seen.add(Number(b.part));
+          const parts = Number(b.parts), part = Number(b.part), scanId = String(b.scanId);
+          if (scanId.length > 80 || !Number.isInteger(parts) || parts < 2 || parts > MAX_SCAN_PARTS || !Number.isInteger(part) || part < 1 || part > parts)
+            return send(res, 400, { error: "invalid multipart scan id or part number" });
+          for (const [oldKey, old] of pendingScans) if (Date.now() - old.t > 2 * 60e3) { pendingScanBytes -= old.bytes; pendingScans.delete(oldKey); }
+          const key = `${pid}:${scanId}`;
+          let got = pendingScans.get(key);
+          if (!got) {
+            if (pendingScans.size >= MAX_PENDING_SCANS) return send(res, 429, { error: "too many scans are being assembled; retry after they finish" });
+            got = { parts, chunks: new Map(), bytes: 0, t: Date.now() };
+          } else if (got.parts !== parts) {
+            pendingScanBytes -= got.bytes; pendingScans.delete(key);
+            return send(res, 400, { error: "scan part count changed while the scan was being sent" });
+          }
+          const chunk = { scripts: Array.isArray(b.scripts) ? b.scripts : [], instances: Array.isArray(b.instances) ? b.instances : [], npcs: Array.isArray(b.npcs) ? b.npcs : [], paths: Array.isArray(b.paths) ? b.paths : [] };
+          const bytes = Buffer.byteLength(JSON.stringify(chunk));
+          const previous = got.chunks.get(part);
+          const nextScanBytes = got.bytes - (previous ? previous.bytes : 0) + bytes;
+          const nextPendingBytes = pendingScanBytes - (previous ? previous.bytes : 0) + bytes;
+          if (nextScanBytes > MAX_SCAN_BYTES || nextPendingBytes > MAX_PENDING_SCAN_BYTES) {
+            pendingScanBytes -= got.bytes; pendingScans.delete(key);
+            return send(res, 413, { error: "scan assembly exceeded its memory limit; reduce the scan scope or retry when other scans have finished" });
+          }
+          if (previous) pendingScanBytes -= previous.bytes;
+          got.chunks.set(part, { ...chunk, bytes });
+          got.bytes = nextScanBytes; got.t = Date.now(); pendingScanBytes += bytes;
           pendingScans.set(key, got);
-          for (const [k, v] of pendingScans) if (Date.now() - v.t > 10 * 60e3) pendingScans.delete(k);
-          if (got.seen.size < Number(b.parts)) return send(res, 200, { ok: true, waiting: true, part: Number(b.part) });
+          if (got.chunks.size < parts) return send(res, 200, { ok: true, waiting: true, part });
+          const ordered = [...got.chunks.entries()].sort((a, z) => a[0] - z[0]).map(([, x]) => x);
+          b.scripts = ordered.flatMap((x) => x.scripts);
+          b.instances = ordered.flatMap((x) => x.instances);
+          b.npcs = ordered.flatMap((x) => x.npcs);
+          const allPaths = ordered.flatMap((x) => x.paths);
+          if (allPaths.length) b.paths = allPaths;
           pendingScans.delete(key);
-          b.scripts = got.scripts; b.instances = got.instances; b.npcs = got.npcs; if (got.paths.length) b.paths = got.paths;
+          pendingScanBytes -= got.bytes;
         }
         let scripts = Array.isArray(b.scripts) ? b.scripts : [];
+        const priorScan = lastScanInput.get(pid);
+        const livePaths = new Set(Array.isArray(b.paths) ? b.paths : (b.delta && priorScan ? priorScan.scripts.map((x) => x.path) : scripts.map((x) => x.path)));
         if (b.delta) { // only what changed since the last scan: the rest comes from the stored one
-          const base = lastScanInput.get(pid);
+          const base = priorScan;
           if (!base || (base.place && base.place.placeId && String(base.place.placeId) !== String(placeId))) return send(res, 200, { ok: false, needFull: true });
-          const all = new Set(Array.isArray(b.paths) ? b.paths : base.scripts.map((x) => x.path));
+          const all = livePaths;
           const fresh = new Map(scripts.map((x) => [x.path, x]));
           scripts = [...base.scripts.filter((x) => all.has(x.path) && !fresh.has(x.path)), ...fresh.values()];
         }
-        const raw = { scripts, instances: Array.isArray(b.instances) ? b.instances : [], npcs: Array.isArray(b.npcs) ? b.npcs : [], origin: "plugin", place: { placeId, name: b.placeName }, at: Date.now() }; // place: a later mapping change re-applies to the same place
+        const currentPaths = b.delta ? livePaths : new Set(scripts.map((x) => x.path));
+        const removedPaths = priorScan ? priorScan.scripts.filter((x) => !currentPaths.has(x.path)).map((x) => x.path) : [];
+        const raw = { scripts, removedPaths, instances: Array.isArray(b.instances) ? b.instances : [], npcs: Array.isArray(b.npcs) ? b.npcs : [], origin: "plugin", place: { placeId, name: b.placeName }, at: Date.now() }; // place: a later mapping change re-applies to the same place
         lastScanInput.set(pid, raw);
         const input = withoutSkipped(pid === P.id ? world : core.load(pid), raw);
         const diff = withProject(pid, (w) => { const d = scan.apply(w, input, { place: { placeId, name: b.placeName }, author: "Studio scan" }); setCombat(w, { ...combat.analyse(input), origin: "plugin", place: placeId }, `place:${placeId}`); placeNpcs(w, raw.npcs); d.autoTabs = autoTabs(w, input); return d; }, "Studio scan");
@@ -1303,12 +1454,17 @@ async function handle(req, res) {
     }
     return send(res, 404, { error: "unknown api" });
   } catch (e) {
-    return send(res, 500, { error: e.message });
+    return send(res, e.statusCode || 500, { error: e.message });
   }
 }
 
 shield.harden(server);
+server.on("error", (e) => {
+  if (typeof global.fwServerError === "function") global.fwServerError(e);
+  else console.error("Fatewright server error:", e.message);
+});
 server.listen(PORT, HOST, () => {
+  if (typeof global.fwServerStarted === "function") global.fwServerStarted();
   const mode = appsettings.get().pluginInstall;
   const pl = mode === "always" ? plugin.install() : mode === "ask" ? { message: plugin.check().updateReady ? "an update is ready (install it from Settings)" : "up to date" } : { message: "automatic install is off (Settings)" };
   console.log(`\n  Fatewright is running:  http://localhost:${PORT}   (project: ${world.meta.name})`);

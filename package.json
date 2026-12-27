@@ -1,10 +1,11 @@
 {
   "name": "fatewright",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Story world planner: quests with deadlines, consequences, world state, NPC memory, lore, simulation. Live collaboration and a Claude (MCP) connection.",
   "private": true,
   "scripts": {
     "start": "node server.js",
+    "test": "node tools/test_guests.js && node tools/test_account_api.js && node tools/test_scan.js && node tools/test_combat.js && node tools/test_writeback.js",
     "mcp": "node mcp.js",
     "app": "electron .",
     "dist": "electron-builder --win --publish never",

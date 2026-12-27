@@ -266,6 +266,7 @@ function apply(world, input, { place = null, author = "Game scan", add, pendingO
   const taken = new Set(world.quests.map((q) => q.id));
   const seenKeys = new Set();
   const scannedPrefixes = new Set();
+  const removedPaths = new Set((input && input.removedPaths) || []);
   const placeId = place && place.placeId ? String(place.placeId) : "";
   const byKey = new Map(world.quests.filter((q) => q.source && q.source.key).map((q) => [q.source.key, q]));
   const imported = []; // [quest, record]
@@ -343,7 +344,8 @@ function apply(world, input, { place = null, author = "Game scan", add, pendingO
   // quests that were in a scanned container before but aren't any more: marked, never deleted
   for (const q of pendingOnly ? [] : world.quests) {
     if (!q.source || !q.source.key || seenKeys.has(q.source.key)) continue;
-    if (!scannedPrefixes.has(q.source.container)) continue;
+    const scriptWasRemoved = removedPaths.has(q.source.path) || removedPaths.has(q.source.file);
+    if (!scriptWasRemoved && !scannedPrefixes.has(q.source.container)) continue;
     if (placeId && q.source.place && q.source.place !== placeId) continue;
     if (!q.source.missing) { q.source.missing = true; diff.removed.push(q.id); }
   }

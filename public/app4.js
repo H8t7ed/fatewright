@@ -114,7 +114,8 @@ function missingRequired(card) {
   const t = templateOf(card.template), v = card.values || {};
   const out = [];
   for (const sec of t.sections) for (const key of sec.repeat || [""]) for (const f of sec.fields) {
-    if (f.required !== true) continue;
+    const required = f.required === true || (String(f.required || "").toLowerCase() === "if npc" && sec.id === "npc" && sec.fields.some((other) => other.id !== f.id && String(v[fieldKey(sec, key, other)] ?? "").trim()));
+    if (!required) continue;
     if (sec.for && !(window.conceptForMatches ? window.conceptForMatches(sec.for, v["info..types"] || []) : (v["info..types"] || []).includes(sec.for))) continue; // a Concept section that doesn't apply
     const x = v[fieldKey(sec, key, f)];
     if (x === undefined || x === "" || x === false || (Array.isArray(x) && !x.length)) out.push(`${sec.title}${key ? ` ${key}` : ""}: ${f.label}`);
@@ -124,11 +125,24 @@ function missingRequired(card) {
 }
 
 S.deletedCards = new Set(); // a card deleted here is never saved again (a late autosave used to bring it back)
-async function saveCard(card) {
+S.cardBases = S.cardBases || new Map();
+S.cardSaveStates = S.cardSaveStates || new Map();
+function cardSaveState(id, state) {
+  S.cardSaveStates.set(id, state);
+  const el = [...document.querySelectorAll(".kcard")].find((x) => x.dataset.editKey === `cards:${id}`);
+  const chip = el && el.querySelector(".card-save-state");
+  if (chip) { chip.textContent = state === "saving" ? "Saving…" : state === "error" ? "Save failed" : "Saved"; chip.className = `chip card-save-state ${state === "error" ? "red" : "jade"}`; chip.style.display = ""; }
+}
+async function saveCard(card, baseOverride) {
   if (S.deletedCards.has(card.id)) return card;
-  const base = S.cardBase && S.cardBase.id === card.id ? S.cardBase : null;
-  const r = await api("PUT", "/api/item/cards", { ...card, __base: base || undefined });
-  S.cardBase = JSON.parse(JSON.stringify(r.item));
+  const base = baseOverride || S.cardBases.get(card.id) || (S.cardBase && S.cardBase.id === card.id ? S.cardBase : null);
+  cardSaveState(card.id, "saving");
+  let r;
+  try { r = await api("PUT", "/api/item/cards", { ...card, __base: base || undefined }); }
+  catch (e) { cardSaveState(card.id, "error"); throw e; }
+  cardSaveState(card.id, "saved");
+  S.cardBases.set(card.id, JSON.parse(JSON.stringify(r.item)));
+  if (S.cardSel === card.id) S.cardBase = S.cardBases.get(card.id);
   const list = S.world.cards;
   const i = list.findIndex((x) => x.id === r.item.id);
   if (i >= 0) list[i] = r.item; else list.push(r.item);
@@ -140,8 +154,9 @@ V["d-board"] = () => {
   const main = $("#main");
   main.innerHTML = "";
   const cards = S.world.cards || [];
+  for (const c of cards) if (!S.cardBases.has(c.id)) S.cardBases.set(c.id, JSON.parse(JSON.stringify(c)));
   const linked = decodeURIComponent((location.hash.split("/")[1]) || "");
-  if (linked && S._linkedCard !== linked && cards.some((c) => c.id === linked)) { S._linkedCard = linked; S.cardSel = linked; S.cardBase = JSON.parse(JSON.stringify(cards.find((c) => c.id === linked))); }
+  if (linked && S._linkedCard !== linked && cards.some((c) => c.id === linked)) { S._linkedCard = linked; S.cardSel = linked; S.cardBase = JSON.parse(JSON.stringify(cards.find((c) => c.id === linked))); S.cardBases.set(linked, S.cardBase); }
   const filter = S.boardFilter || "";
   const shown = cards.filter((c) => !filter || JSON.stringify(c).toLowerCase().includes(filter.toLowerCase()));
   const sel = S.cardSel && cards.find((c) => c.id === S.cardSel);
@@ -164,9 +179,9 @@ V["d-board"] = () => {
     for (const c of shown.filter((x) => (x.column || columns()[0]) === col).sort((a, b) => prio(b) - prio(a) || (a.created || 0) - (b.created || 0))) {
       const miss = missingRequired(c).length;
       list.append(h("div", { class: `kcard ${S.cardSel === c.id ? "on" : ""} p-${c.priority || "normal"}`, draggable: "true", "data-edit-key": `cards:${c.id}`,
-        ondragstart: (e) => e.dataTransfer.setData("text/plain", c.id), onclick: () => { S.cardSel = c.id; S.cardBase = JSON.parse(JSON.stringify(c)); V["d-board"](); } },
+        ondragstart: (e) => e.dataTransfer.setData("text/plain", c.id), onclick: () => { S.cardSel = c.id; S.cardBase = JSON.parse(JSON.stringify(c)); S.cardBases.set(c.id, S.cardBase); V["d-board"](); } },
         h("div", { class: "kt" }, c.title || "(untitled)"),
-        h("div", { class: "ks" }, h("span", { class: "chip" }, templateOf(c.template).name), (c.labels || []).map((l) => h("span", { class: "chip gold" }, l)),
+        h("div", { class: "ks" }, h("span", { class: "chip" }, templateOf(c.template).name), h("span", { class: `chip card-save-state ${S.cardSaveStates.get(c.id) === "error" ? "red" : "jade"}`, style: { display: S.cardSaveStates.has(c.id) ? "" : "none" } }, S.cardSaveStates.get(c.id) === "error" ? "Save failed" : S.cardSaveStates.get(c.id) === "saving" ? "Saving…" : "Saved"), (c.labels || []).map((l) => h("span", { class: "chip gold" }, l)),
           c.assignee ? h("span", { class: "chip jade" }, c.assignee) : null, c.due ? h("span", { class: `chip ${c.due < today() && col !== doneColumn() ? "red" : ""}` }, c.due) : null,
           miss ? h("span", { class: "chip red", title: "required fields missing" }, `${miss} missing`) : null)));
     }
@@ -208,6 +223,7 @@ function editColumns() {
 
 function cardEditor(card) {
   const t = templateOf(card.template);
+  const base = JSON.parse(JSON.stringify(S.cardBases.get(card.id) || card));
   // a redraw while a change is still on its way keeps what you typed (not the last saved copy)
   const local = S.cardLocal && S.cardLocal.id === card.id && S.cardLocal.pending ? S.cardLocal.d : card;
   const d = JSON.parse(JSON.stringify(local));
@@ -215,8 +231,9 @@ function cardEditor(card) {
   let timer = null;
   const touchCard = () => {
     S.cardLocal = { id: d.id, d, pending: true };
+    cardSaveState(d.id, "saving");
     clearTimeout(timer);
-    timer = setTimeout(() => saveCard(d).then(() => { if (S.cardLocal && S.cardLocal.d === d) S.cardLocal.pending = false; const st = $("#card-saved"); if (st) st.textContent = "saved"; }).catch((e) => toast(e.message)), 600);
+    timer = setTimeout(() => saveCard(d, base).then(() => { if (S.cardLocal && S.cardLocal.d === d) S.cardLocal.pending = false; const st = $("#card-saved"); if (st) st.textContent = "saved"; }).catch((e) => toast(e.message)), 600);
     const st = $("#card-saved"); if (st) st.textContent = "saving...";
   };
   const abilities = abilityList();
@@ -224,7 +241,8 @@ function cardEditor(card) {
     const val = d.values[key];
     const set = (v) => { d.values[key] = v; touchCard(); };
     if (window.cardFieldKinds && window.cardFieldKinds[f.kind]) return window.cardFieldKinds[f.kind](key, f, d, set);
-    if (f.kind === "check") return h("label", { class: "checkline" }, h("input", { type: "checkbox", checked: !!val, onchange: (e) => set(e.target.checked) }), f.label, f.required === true ? h("span", { class: "req" }, " *") : null);
+    const required = f.required === true || (String(f.required || "").toLowerCase() === "if npc" && sec.id === "npc" && sec.fields.some((other) => other.id !== f.id && String(d.values[fieldKey(sec, key, other)] ?? "").trim()));
+    if (f.kind === "check") return h("label", { class: "checkline" }, h("input", { type: "checkbox", checked: !!val, onchange: (e) => set(e.target.checked) }), f.label, required ? h("span", { class: "req" }, " *") : null);
     let el;
     if (f.kind === "long") el = h("textarea", { rows: 3, oninput: (e) => set(e.target.value) }, val || "");
     else if (f.kind === "select") { el = h("select", { onchange: (e) => set(e.target.value) }, ...(f.options || []).map((o) => h("option", { value: o }, o || "(pick)"))); el.value = val || ""; }
@@ -236,9 +254,9 @@ function cardEditor(card) {
         if (a) for (const sec of t.sections) for (const ff of sec.fields) if (ff.from && a[ff.from] !== undefined && f.id === "ability") d.values[fieldKey(sec, "", ff)] = a[ff.from];
         touchCard(); setTimeout(() => V["d-board"](), 650);
       } });
-    } else el = h("input", { type: f.kind === "number" ? "number" : "text", value: val ?? "", oninput: (e) => set(f.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value) });
+    } else el = h("input", { type: f.kind === "number" ? "number" : "text", value: val ?? "", oninput: (e) => { set(f.kind === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value); if (card.template === "concept" && f.id === "targetDamage") { clearTimeout(S._conceptPreview); S._conceptPreview = setTimeout(() => V["d-board"](), 650); } } });
     const preview = f.kind === "link" && val ? linkPreview(val) : null;
-    return h("label", {}, f.label, f.required === true ? h("span", { class: "req" }, " *") : null, el, preview);
+    return h("label", {}, f.label, required ? h("span", { class: "req" }, " *") : null, el, preview);
   };
   const sections = t.sections.map((sec) => h("div", { class: "card" }, h("h3", {}, sec.title),
     ...(sec.repeat || [""]).map((key) => h("div", { class: key ? "repeat" : "" }, key ? h("div", { class: "rkey" }, key) : null,
@@ -261,6 +279,7 @@ function cardEditor(card) {
         if (window.pushUndo) window.pushUndo(del.history);
         S.deletedCards.delete(card.id); // undo may bring it back, and then it can be edited again
         S.world.cards = S.world.cards.filter((x) => x.id !== card.id);
+        S.cardBases.delete(card.id);
         S.cardSel = null; S.cardBase = null;
         if (location.hash.includes(card.id)) history.replaceState(null, "", "#d-board");
         V["d-board"]();
@@ -333,6 +352,17 @@ function discordText(card) {
       blocks.push(lines.join("\n"));
     }
     out.push(`${bar}\n**${sec.title.toUpperCase()}**\n${bar}\n${blocks.join("\n\n")}`);
+  }
+  if (card.template === "concept" && (v["balance..preset"] || ["Z", "X", "C", "V", "F"].some((key) => Number(v[`moveset.${key}.targetDamage`]) > 0))) {
+    const presetId = v["balance..preset"] || "current";
+    const preset = presetId === "current" ? "Current damage calculator build" : ((S.world.loadouts || []).find((x) => x.id === presetId) || {}).name || "Saved build";
+    const targets = ["Z", "X", "C", "V", "F"].map((key) => {
+      const target = Number(v[`moveset.${key}.targetDamage`]);
+      const ref = v[`moveset.${key}.gameMove`];
+      const ability = abilityList().find((a) => a.key === ref || a.name === ref);
+      return target > 0 && ability ? `${key}: ${fmt(target, 0)} target vs ${ability.name}` : null;
+    }).filter(Boolean);
+    out.push(`${bar}\n**DAMAGE SCENARIO**\n${bar}\nPlayer build / buff preset: ${preset}${targets.length ? `\n${targets.join("\n")}` : ""}`);
   }
   if (card.template === "balance") {
     const a = abilityList().find((x) => x.name === v["what..ability"]);
@@ -732,12 +762,15 @@ V["d-roadmap"] = () => {
   const keys = Object.keys(groups).sort((a, b) => (a === "No update set") - (b === "No update set") || a.localeCompare(b, undefined, { numeric: true }));
   main.append(page(h("h1", {}, "Roadmap"),
     h("div", { class: "muted" }, "Built from the board: cards grouped by their “Update / version”. Set it on a card to plan it into an update."),
+    h("div", { class: "muted small" }, "For a complete release package, use Move update to roadmap on an Update concept. Its linked concepts and release date come with it."),
     ...keys.map((k) => {
       const list = groups[k], done = list.filter((c) => c.column === doneColumn()).length;
       const late = list.filter((c) => c.due && c.due < today() && c.column !== doneColumn()).length;
       const dueLast = list.map((c) => c.due).filter(Boolean).sort().pop();
-      return h("div", { class: "card" }, h("div", { class: "head" }, h("h3", { style: { margin: 0 } }, k), h("span", { class: "chip" }, `${done}/${list.length} done`), late ? h("span", { class: "chip red" }, `${late} late`) : null, dueLast ? h("span", { class: "muted" }, `last due ${dueLast}`) : null, h("div", { class: "spacer" }),
+      const updateCard = list.find((c) => c.template === "concept" && !c.parent && ((c.values || {})["info..types"] || []).includes("Update"));
+      return h("div", { class: "card" }, h("div", { class: "head" }, h("h3", { style: { margin: 0 } }, k), h("span", { class: "chip" }, `${done}/${list.length} done`), late ? h("span", { class: "chip red" }, `${late} late`) : null, dueLast ? h("span", { class: "muted" }, `last due ${dueLast}`) : null, updateCard && updateCard.values && updateCard.values["update..target"] ? h("span", { class: "chip gold" }, `Release ${updateCard.values["update..target"]}`) : null, h("div", { class: "spacer" }),
         h("button", { class: "ghost", onclick: () => copyParts(`**${k}: what's in it**\n${list.map((c) => `${c.column === doneColumn() ? "✅" : "⬜"} ${c.title}${c.assignee ? ` (${c.assignee})` : ""}`).join("\n")}`, "roadmap") }, "Copy for Discord")),
+        updateCard ? h("div", { class: "toolbar" }, h("button", { class: "ghost", onclick: () => { S.cardSel = updateCard.id; S.cardBase = JSON.parse(JSON.stringify(updateCard)); go("d-board", updateCard.id); } }, "Open update card")) : null,
         h("div", { class: "progress" }, h("div", { style: { width: `${list.length ? (done / list.length) * 100 : 0}%` } })),
         ...list.map((c) => h("div", { class: "row", onclick: () => { S.cardSel = c.id; S.cardBase = JSON.parse(JSON.stringify(c)); go("d-board"); } }, h("div", { class: "t" }, c.title, " ", h("span", { class: "chip" }, c.column || columns()[0])), h("div", { class: "s" }, [templateOf(c.template).name, c.assignee, c.due].filter(Boolean).join(" · ")))));
     }),

@@ -225,13 +225,14 @@ function loadoutForm(onChange) {
   const saved = S.world.loadouts || [];
   const el = h("div", { class: "card" },
     h("div", { class: "toolbar" },
-      saved.length ? h("select", { onchange: (e) => { const l = saved.find((x) => x.id === e.target.value); if (l) { Object.assign(c, { moveset: l.moveset, picks: JSON.parse(JSON.stringify(l.picks || {})), points: l.points, hp: l.hp, crit: l.crit || "average", loadoutId: l.id }); onChange(); } } }, h("option", { value: "" }, "Load a saved build..."), saved.map((l) => h("option", { value: l.id, selected: c.loadoutId === l.id }, l.name))) : null,
+      saved.length ? h("select", { onchange: (e) => { const l = saved.find((x) => x.id === e.target.value); if (l) { Object.assign(c, { moveset: l.moveset, picks: JSON.parse(JSON.stringify(l.picks || {})), points: l.points, stats: JSON.parse(JSON.stringify(l.stats || {})), levels: JSON.parse(JSON.stringify(l.levels || {})), enchant: l.enchant ?? 0, art: JSON.parse(JSON.stringify(l.art || {})), hp: l.hp, crit: l.crit || "average", critChance: l.critChance, critDamage: l.critDamage, targetLow: !!l.targetLow, rotation: l.rotation || "auto", order: JSON.parse(JSON.stringify(l.order || [])), m1: l.m1 !== false, loadoutId: l.id }); onChange(); } } }, h("option", { value: "" }, "Load a saved build..."), saved.map((l) => h("option", { value: l.id, selected: c.loadoutId === l.id }, l.name))) : null,
       S.role !== "viewer" ? h("button", { onclick: async () => {
         const name = prompt("Name this build", saved.find((x) => x.id === c.loadoutId)?.name || "My build");
         if (!name) return;
-        const item = { id: c.loadoutId || slugify(name) + "_" + Date.now().toString(36).slice(-3), name, moveset: c.moveset, picks: c.picks, points: c.points, hp: c.hp, crit: c.crit, notes: "" };
+        const item = { id: c.loadoutId || slugify(name) + "_" + Date.now().toString(36).slice(-3), name, moveset: c.moveset, picks: JSON.parse(JSON.stringify(c.picks || {})), points: c.points, stats: JSON.parse(JSON.stringify(c.stats || {})), levels: JSON.parse(JSON.stringify(c.levels || {})), enchant: c.enchant ?? 0, art: JSON.parse(JSON.stringify(c.art || {})), hp: c.hp, crit: c.crit, critChance: c.critChance, critDamage: c.critDamage, targetLow: !!c.targetLow, rotation: c.rotation || "auto", order: JSON.parse(JSON.stringify(c.order || [])), m1: c.m1 !== false, notes: "" };
         const r = await api("PUT", "/api/item/loadouts", item);
         S.world.loadouts = (S.world.loadouts || []).filter((x) => x.id !== r.item.id).concat(r.item);
+        if (window.pushUndo) window.pushUndo(r.history);
         c.loadoutId = r.item.id; toast(`Saved “${name}”`); onChange();
       } }, "Save build") : null,
       h("span", { class: "spacer" }), h("span", { class: "muted small" }, `Bonuses ${damageRule().rule === "additive" ? "add up" : "multiply each other"} (${damageRule().ev === "assumed" ? "assumed" : "read from the code"})`)),
@@ -304,7 +305,7 @@ V["d-loadout"] = () => {
 function simulateFight({ moves, mult, hp, rotation, m1, maxTime = 900 }) {
   const ready = moves.map(() => 0), share = moves.map(() => 0), casts = moves.map(() => []), m1Hits = [];
   let t = 0, left = hp, m1dmg = 0, busy = 0;
-  const order = rotation && rotation.length ? rotation : moves.map((_, i) => i).sort((a, b) => (moves[b].dmg / Math.max(0.5, moves[b].busy || 0.5)) - (moves[a].dmg / Math.max(0.5, moves[a].busy || 0.5)));
+  const order = rotation && rotation.length ? rotation : moves.map((_, i) => i).sort((a, b) => (moves[b].dmg / Math.max(0.5, moves[b].cd || 1, moves[b].busy || 0.5)) - (moves[a].dmg / Math.max(0.5, moves[a].cd || 1, moves[a].busy || 0.5)));
   while (left > 0 && t < maxTime) {
     const i = order.find((k) => moves[k] && moves[k].dmg > 0 && ready[k] <= t + 1e-9);
     if (i !== undefined) {
@@ -338,7 +339,7 @@ function fightFor(calc, target) {
 // the boss's own attacks: its moves in the stat database (matched by its game id), per second of cooldown
 function bossDps(n) {
   const id = (/Game id: (\w+)/.exec(n.notes || "") || [])[1] || n.name.replace(/\s/g, "");
-  const mine = abilityList().filter((a) => a.fromGame && new RegExp(`> ${id} >`).test(a.group || ""));
+  const mine = abilityList().filter((a) => a.fromGame && String(a.group || "").includes(`> ${id} >`));
   const perSec = mine.reduce((s, a) => s + ((a.castDamage ?? a.damage ?? 0) / Math.max(1, a.cooldown || 1)), 0);
   const m1 = /M1 damage ([\d.]+), every ([\d.]+)s/.exec(n.notes || "");
   const m1ps = m1 ? Number(m1[1]) / Number(m1[2]) : 0;
@@ -377,7 +378,7 @@ V["d-fight"] = () => {
       form,
       h("div", { class: "stats" },
         h("div", { class: "stat" }, h("div", { class: "v" }, mmss(s.time)), h("div", { class: "l" }, `to kill ${target.name} (${bigNum(Number(target.health))} HP)`)),
-        h("div", { class: "stat" }, h("div", { class: "v" }, ttd ? mmss(ttd) : "?"), h("div", { class: "l" }, ttd ? `to die, standing in its attacks (${bd.moves} moves${bd.m1 ? " + M1" : ""}, worked out)` : myHp ? "its attacks weren't found in the code" : "type your HP to see time to die")),
+        h("div", { class: "stat" }, h("div", { class: "v" }, ttd ? mmss(ttd) : "?"), h("div", { class: "l" }, ttd ? `rough time to die if its listed moves land continuously (${bd.moves} moves${bd.m1 ? " + M1" : ""}; boss AI/rotation not modeled)` : myHp ? "its attacks weren't found in the code" : "type your HP to see time to die")),
         h("div", { class: "stat" }, h("div", { class: "v" }, `${Math.round((s.busy / end) * 100)}%`), h("div", { class: "l" }, "of the fight locked in moves and cutscenes"))),
       h("div", { class: "card" }, h("h3", {}, "The fight"),
         f.moves.map((m, i) => (m.dmg > 0 ? lane(m.name, s.casts[i], "var(--gold)") : null)),
@@ -405,7 +406,7 @@ V["d-bosses"] = () => {
       const verdict = !isFinite(ttk) ? ["can't kill it", "red"] : ttd && ttd < ttk ? ["dies first", "red"] : ttk < 5 ? ["too easy", "gold"] : ["beats it", "jade"];
       return { n, ttk, ttd, verdict, bd };
     });
-    main.append(page(h("h1", {}, "Boss check"), h("div", { class: "muted" }, "This build against every boss: time to kill and time to die. Shows where progression breaks: bosses it can't kill, can't survive, or melts."),
+    main.append(page(h("h1", {}, "Boss check"), h("div", { class: "muted" }, "This build against every boss: time to kill and a rough time to die. Incoming damage assumes listed attacks land as soon as their cooldowns allow; boss AI and attack rotation aren't modeled."),
       form,
       h("table", { class: "tbl" }, h("tr", {}, h("th", {}, "Boss"), h("th", {}, "HP"), h("th", {}, "Time to kill"), h("th", {}, "Time to die"), h("th", {}, "")),
         rows.map((r) => h("tr", {}, h("td", {}, h("a", { href: `#npcs/${encodeURIComponent(r.n.id)}` }, r.n.name)), h("td", {}, bigNum(Number(r.n.health))), h("td", {}, mmss(r.ttk)), h("td", {}, r.ttd ? mmss(r.ttd) : h("span", { class: "muted" }, r.bd.perSec ? "type your HP" : "attacks not found")), h("td", {}, h("span", { class: `chip ${r.verdict[1]}` }, r.verdict[0]))))),

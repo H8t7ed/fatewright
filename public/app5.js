@@ -337,11 +337,13 @@ function updatesRow(st, setS) {
   return h("div", { class: "srow" }, h("div", { class: "slabel" }, "Updates"), box);
 }
 async function installUpdate(u) {
-  if (!confirm(`Install Fatewright ${u.latest}? The app restarts; your games and settings stay as they are (a copy of the current version is kept).`)) return;
+  if (!u.ready && !confirm(`Download Fatewright ${u.latest}? You can restart later to install it.`)) return;
   toast("Downloading the update…");
   const r = await api("POST", "/api/update/install", {});
+  if (r.cancelled) return;
   if (!r.ok) return toast(r.error || "The update failed");
-  waitForVersion(r.to);
+  if (r.restarting) waitForVersion(r.to || u.latest);
+  else if (r.downloading) toast("The update is downloading. You can keep working and restart when it is ready.");
 }
 function waitForVersion(v) {
   const cover = h("div", { class: "modal-back" }, h("div", { class: "modal" }, h("h2", {}, "Updating…"), h("div", { class: "muted" }, `Restarting Fatewright ${v}. This page reloads by itself.`)));
@@ -353,7 +355,7 @@ window.fwWaitForVersion = waitForVersion;
 
 function personRow(g, waiting) {
   const set = async (role) => { await api("POST", "/api/guests/decide", { token: g.token, role }); V.settings(); };
-  return h("div", { class: "person" }, h("b", {}, g.name || "Someone"), " ",
+  return h("div", { class: "person" }, h("b", {}, g.name || "Someone"), g.account ? h("span", { class: "chip" }, `account: ${g.account}`) : null, " ",
     h("span", { class: `chip ${waiting ? "gold" : g.role === "denied" ? "red" : "jade"}` }, waiting ? "waiting to join" : ({ editor: "can edit", suggester: "look + suggest", viewer: "look only", denied: "removed" }[g.role] || g.role)),
     g.last ? h("span", { class: "muted small" }, ` last seen ${ago(g.last)}`) : null, " ",
     h("button", { class: `small ${g.role === "editor" ? "gold" : ""}`, onclick: () => set("editor") }, "Can edit"), h("button", { class: `small ${g.role === "suggester" ? "gold" : ""}`, onclick: () => set("suggester") }, "Look + suggest"), h("button", { class: `small ${g.role === "viewer" ? "gold" : ""}`, onclick: () => set("viewer") }, "Look only"),
@@ -393,7 +395,7 @@ const legal = (title, ...parts) => () => { $("#main").innerHTML = ""; $("#main")
 const P2 = (t) => h("p", {}, t);
 const H3 = (t) => h("h3", {}, t);
 V.privacy = legal("Privacy policy",
-  H3("The short version"), P2("Fatewright runs on your own computer. It has no accounts, no ads and no analytics, and it doesn't send anything to us. Your games are saved in the app's data folder on your PC."),
+  H3("The short version"), P2("Fatewright runs on your own computer. It has no ads, analytics or central account service. Optional collaboration accounts are saved only on the host PC and let an already-approved teammate sign in on another device. Your games and account records stay in the app's data folder."),
   H3("What is stored, and where"), P2("Everything you make (games, quests, cards, settings, change history and backups) is stored in the app's \"data\" folder on the computer running it. Your look settings (theme, background) are stored in your browser on your own computer. Nothing is stored on our servers: there are none."),
   H3("What leaves your computer, and only when you choose it"),
   h("ul", {},
@@ -402,7 +404,7 @@ V.privacy = legal("Privacy policy",
     h("li", {}, "Roblox Studio: the plugin talks only to the Fatewright app on your computer (localhost). Playtest results stay on your computer."),
     h("li", {}, "The first time you invite a friend online, the app downloads the cloudflared tool from GitHub.")),
   H3("Children"), P2("Fatewright is a tool for game developers and isn't directed at children under 13. It collects no personal information from anyone."),
-  H3("Deleting your data"), P2("There is no account to delete. To remove everything, delete the app's folder (or just its \"data\" folder). A deleted game is first moved to data/deleted, which you can empty yourself. Settings → Data → Open the folder shows where it is."),
+  H3("Deleting your data"), P2("Removing a person in People and teams revokes their access to this game. To remove all local guest accounts and projects, delete the app's \"data\" folder. A deleted game is first moved to data/deleted, which you can empty yourself. Settings → Data → Open the folder shows where it is."),
   H3("Changes and contact"), P2("If this policy changes, the new version comes with the app update. Questions: contact the developer through the place you downloaded Fatewright from."));
 V.terms = legal("Terms of use",
   H3("Using Fatewright"), P2("Fatewright is provided free of charge, as is, without warranty of any kind. You use it at your own risk. Keep backups of your games and your game projects."),

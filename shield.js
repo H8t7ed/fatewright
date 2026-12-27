@@ -14,7 +14,13 @@ let blockedTotal = 0;
 
 // Who is this? Through the online link, Cloudflare tells us the real visitor; on Wi-Fi it's the socket.
 function visitor(req) {
-  return String(req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "?").split(",")[0].trim();
+  const socketIp = String(req.socket.remoteAddress || "?");
+  const loopback = socketIp === "127.0.0.1" || socketIp === "::1" || socketIp === "::ffff:127.0.0.1";
+  // Only the local Cloudflare tunnel proxy may supply a visitor address. Direct LAN clients
+  // can choose arbitrary forwarded headers, so key their limits to the socket instead.
+  if (loopback && req.headers["cf-ray"] && req.headers["cf-connecting-ip"])
+    return String(req.headers["cf-connecting-ip"]).split(",")[0].trim();
+  return socketIp;
 }
 
 function allow(req, isHost) {

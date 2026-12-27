@@ -107,7 +107,9 @@ window.fwUpdateReady = (version) => {
   if (document.getElementById("update-ready")) return;
   const bar = h("div", { id: "update-ready", class: "update-ready", role: "status" },
     h("span", {}, h("b", {}, `Fatewright ${version} is ready.`), " It installs when you restart."),
-    S.host ? h("button", { class: "gold small", onclick: async () => { await api("POST", "/api/update/install", {}); } }, "Restart now") : null,
+    S.host ? h("button", { class: "gold small", onclick: async () => {
+      await api("POST", "/api/update/install", {});
+    } }, "Restart now") : null,
     h("button", { class: "ghost small", onclick: () => bar.remove() }, "Later"));
   document.body.append(bar);
 };

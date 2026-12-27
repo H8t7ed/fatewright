@@ -222,21 +222,23 @@ window.editorExtras = (box, type, d) => {
 function commentsPanel(type, id) {
   const target = `${type}:${id}`;
   const list = (S.world.comments || []).filter((c) => c.target === target).sort((a, b) => a.at - b.at);
+  const canComment = S.role !== "viewer";
+  const canResolve = S.role === "host" || S.role === "editor";
   const input = h("textarea", { rows: 2, placeholder: "Write a comment… use @name to mention someone" });
   const fmt = (text) => h("span", {}, String(text).split(/(@\w+)/g).map((p) => (p.startsWith("@") ? h("b", { style: { color: "var(--bright)" } }, p) : p)));
   return h("div", { class: "card" }, h("h3", {}, `Comments (${list.length})`),
     list.map((c) => h("div", { style: { padding: "6px 0", borderBottom: "1px solid var(--line)", opacity: c.resolved ? 0.5 : 1 } },
       h("b", {}, c.author), h("span", { class: "muted" }, `  ${new Date(c.at).toLocaleString()}`), h("div", {}, fmt(c.text)),
-      h("button", { class: "small", onclick: async () => { const r = await api("PUT", "/api/item/comments", { ...c, resolved: !c.resolved }); pushUndo(r.history); } }, c.resolved ? "Reopen" : "Resolve"))),
-    input,
-    h("button", { class: "small gold", style: { marginTop: "6px" }, onclick: async () => {
+      canResolve ? h("button", { class: "small", onclick: async () => { const r = await api("PUT", "/api/item/comments", { ...c, resolved: !c.resolved }); pushUndo(r.history); } }, c.resolved ? "Reopen" : "Resolve") : null)),
+    canComment ? input : h("div", { class: "muted small" }, "Viewers can read comments; join with a suggest or edit code to comment."),
+    canComment ? h("button", { class: "small gold", style: { marginTop: "6px" }, onclick: async () => {
       if (!input.value.trim()) return;
       const c = { id: `cm${Date.now().toString(36)}`, target, author: S.me.name, text: input.value.trim(), at: Date.now(), resolved: false };
       const r = await api("PUT", "/api/item/comments", c);
       pushUndo(r.history);
       S.world.comments.push(r.item);
       renderEditor(type, true);
-    } }, "Comment"));
+    } }, "Comment") : null);
 }
 
 function historyPanel(type, id) {
@@ -666,10 +668,33 @@ V.map = async (mapId) => {
 // ============================================================================ real players + Roblox
 
 V.players = async () => {
-  const t = await api("GET", "/api/telemetry");
+  const [t, reports] = await Promise.all([api("GET", "/api/telemetry"), api("GET", "/api/playtests")]);
   $("#main").innerHTML = "";
-  $("#main").append(page(h("h1", {}, "Real players"),
-    h("div", { class: "muted" }, "What players actually did in your Roblox playtests (turn on “Send playtest results” in the Fatewright Studio plugin)."),
+  const title = h("input", { maxlength: 120, placeholder: "What went wrong?" });
+  const steps = h("textarea", { rows: 4, maxlength: 5000, placeholder: "Steps to reproduce, what you expected, and what happened" });
+  const device = h("input", { maxlength: 160, value: navigator.userAgent || "Browser", placeholder: "Device / platform" });
+  const screenshot = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp" });
+  const submit = async () => {
+    if (!title.value.trim() || !steps.value.trim()) return toast("Add a title and steps to reproduce");
+    const file = screenshot.files && screenshot.files[0];
+    if (file && file.size > 5 * 1024 * 1024) return toast("Screenshots must be 5 MB or smaller");
+    let screenshotDataUrl = "";
+    if (file) screenshotDataUrl = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); });
+    try { await api("POST", "/api/playtests", { title: title.value.trim(), steps: steps.value.trim(), device: device.value.trim(), screenshotDataUrl }); }
+    catch (e) { toast(e.message); return; }
+    toast("Playtest report sent to the team"); V.players();
+  };
+  const imageAuth = `code=${encodeURIComponent(S.me.code || "")}&guest=${encodeURIComponent(S.me.guest || "")}&name=${encodeURIComponent(S.me.name || "Guest")}`;
+  const reportList = reports.length ? reports.map((r) => h("div", { class: "card" },
+    h("div", { class: "toolbar" }, h("h3", { style: { margin: 0 } }, r.title), h("span", { class: `chip ${r.status === "resolved" ? "jade" : "gold"}` }, r.status), h("span", { class: "spacer" }), h("span", { class: "muted small" }, `${r.by || "Guest"} · ${new Date(r.created).toLocaleString()}`)),
+    h("div", { class: "muted small" }, `Fatewright ${r.version || "unknown version"}${r.projectVersion ? ` · project ${r.projectVersion}` : ""} · ${r.device || "unknown device"}`), h("pre", { class: "code", style: { whiteSpace: "pre-wrap" } }, r.steps),
+    r.screenshot ? h("img", { src: `/uploads/${encodeURIComponent(r.screenshot)}?${imageAuth}`, alt: "Playtest screenshot", style: { maxWidth: "100%", maxHeight: "420px", objectFit: "contain", marginTop: "8px", borderRadius: "8px" } }) : null,
+    S.host || S.role === "editor" ? h("button", { class: "small", onclick: async () => { await api("POST", "/api/playtests/status", { id: r.id, status: r.status === "open" ? "resolved" : "open" }); V.players(); } }, r.status === "open" ? "Mark resolved" : "Reopen") : null)) : h("div", { class: "card muted" }, "No playtest reports yet.");
+  $("#main").append(page(h("h1", {}, "Playtest inbox"),
+    h("div", { class: "muted" }, "Share bugs with the team. Reports stay in this project's local data, with the app version, device, reproduction steps and an optional screenshot."),
+    h("div", { class: "card" }, h("h3", {}, "Report a playtest issue"), h("label", {}, "Title", title), h("label", {}, "Steps and expected result", steps), h("label", {}, "Device / platform", device), h("label", {}, "Screenshot (optional, up to 5 MB)", screenshot), h("button", { class: "gold", onclick: submit }, "Send report")),
+    h("h2", {}, `Reports (${reports.filter((r) => r.status === "open").length} open)`), reportList,
+    h("h2", {}, "Roblox playtest activity"), h("div", { class: "muted" }, "For quest and event totals, turn on “Send playtest results” in the Fatewright Studio plugin."),
     h("div", { class: "stats" }, h("div", { class: "stat" }, h("div", { class: "v" }, t.total), h("div", { class: "l" }, "Things recorded")), h("div", { class: "stat" }, h("div", { class: "v" }, t.players), h("div", { class: "l" }, "Players"))),
     h("div", { class: "grid2" },
       h("div", { class: "card" }, h("h3", {}, "How quests ended"), Object.keys(t.quests).length ? h("table", {}, Object.entries(t.quests).map(([q, res]) => h("tr", {}, h("td", {}, nameOf("quests", q)), h("td", {}, Object.entries(res).map(([k, c]) => `${fmtVal("quests", q, k)}: ${c}`).join(" · "))))) : h("div", { class: "muted" }, "Nothing yet.")),

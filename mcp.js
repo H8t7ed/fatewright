@@ -82,7 +82,7 @@ const TOOLS = [
   { name: "fate_delete", description: "Delete an entry by id.", inputSchema: { type: "object", properties: { type: { type: "string" }, id: { type: "string" } }, required: ["type", "id"] } },
   { name: "fate_bulk_upsert", description: "Create or update many entries of one collection in one save (and one undo step). Use for imports: much faster than one fate_upsert per entry. Optional deletes: ids to remove.", inputSchema: { type: "object", properties: { type: { type: "string" }, items: { type: "array", items: { type: "object" } }, deletes: { type: "array", items: { type: "string" } } }, required: ["type", "items"] } },
   { name: "fate_validate", description: "Find problems: broken references, timed quests with no expired outcome, events that can never happen, unused world values, conditions that don't parse.", inputSchema: { type: "object", properties: {} } },
-  { name: "fate_simulate", description: "Play the world forward day by day for a plan (or a saved plan by planId) and compare it with the player doing nothing. Returns the timeline log, the final world and the differences.", inputSchema: { type: "object", properties: { planId: { type: "string" }, days: { type: "number" }, choices: { type: "object" } } } },
+  { name: "fate_simulate", description: "Play the world forward day by day for a plan (or a saved plan by planId) and compare it with the player doing nothing. Returns the timeline log, the final world and the differences.", inputSchema: { type: "object", properties: { planId: { type: "string" }, days: { type: "number" }, choices: { type: "object" }, dialogues: { type: "array", items: { type: "object", properties: { day: { type: "number" }, dialogue: { type: "string" }, path: { type: "array", items: { type: "string" } } }, required: ["dialogue"] } } } } },
   { name: "fate_explore", description: "Try every combination of player choices (or a sample) and report what can never happen and which endings exist.", inputSchema: { type: "object", properties: { days: { type: "number" } } } },
   { name: "fate_random_players", description: "Simulate many random players and report the spread of world values and how quests ended.", inputSchema: { type: "object", properties: { players: { type: "number" }, days: { type: "number" } } } },
   { name: "fate_history", description: "Recent changes (who changed what, when). Optional type and id to filter.", inputSchema: { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, limit: { type: "number" } } } },
@@ -123,17 +123,17 @@ async function call(name, args) {
   if (name === "fate_validate") return core.validate(await getWorld());
   if (name === "fate_simulate") {
     const w = await getWorld();
-    let plan = { days: args.days, choices: args.choices || {} };
+    let plan = { days: args.days, choices: args.choices || {}, dialogues: args.dialogues || [] };
     if (args.planId) {
       const saved = (w.plans || []).find((p) => p.id === args.planId);
       if (!saved) throw new Error(`no plan "${args.planId}"`);
-      plan = { days: args.days || saved.days, choices: saved.choices };
+      plan = { days: args.days ?? saved.days, choices: saved.choices || {}, dialogues: saved.dialogues || [] };
     }
     const r = core.compare(w, plan);
     return { timeline: r.run.log.map((l) => `${w.meta.dayName || "day"} ${l.day} [${l.kind}] ${l.text}${l.changes.length ? " :: " + l.changes.join("; ") : ""}`), final: r.run.final, differencesFromDoingNothing: r.diff };
   }
   if (name === "fate_export_luau") return core.exportLuau(await getWorld());
-  if (name === "fate_explore") { const r = core.explore(await getWorld(), { days: args.days || 60 }); return { tried: r.tried, total: r.total, neverHappens: r.never.map((n) => n.text), endings: r.endings.slice(0, 10).map((e) => ({ count: e.count, quests: e.quests })) }; }
+  if (name === "fate_explore") { const r = core.explore(await getWorld(), { days: args.days || 60 }); return { tried: r.tried, total: r.total, sampled: r.sampled, neverHappens: r.never.map((n) => n.text), endings: r.endings.slice(0, 10).map((e) => ({ count: e.count, quests: e.quests, vars: e.vars, events: e.events, inventory: e.inventory, example: e.example })) }; }
   if (name === "fate_random_players") { const r = core.randomPlayers(await getWorld(), { players: args.players || 500, days: args.days || 60 }); return r; }
   if (name === "fate_history") { const h = require("./history.js").open(core.projectDir(core.currentProject())); return h.list({ type: args.type, id: args.id, limit: args.limit || 30 }).map((e) => ({ n: e.n, when: new Date(e.t).toISOString(), author: e.author, kind: e.kind, type: e.type, id: e.id })); }
   throw new Error(`unknown tool ${name}`);

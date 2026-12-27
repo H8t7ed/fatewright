@@ -405,7 +405,19 @@ window.itemsSubNav = (item) => {
 
 function categoryDialog() {
   const name = h("input", { placeholder: "Pets" });
-  const list = h("div", { class: "muted", style: { marginTop: "8px" } }, customKinds().length ? `Yours: ${customKinds().map((k) => k.name).join(", ")}` : "");
+  const list = customKinds().length ? h("div", { class: "card", style: { marginTop: "8px" } }, h("div", { class: "muted small" }, "Your item categories. Removing one moves its items to Other."), ...customKinds().map((k) => {
+    const count = (S.world.items || []).filter((x) => x.kind === k.id).length;
+    return h("div", { class: "toolbar", style: { marginTop: "6px" } }, h("span", {}, `${k.name} (${count})`), h("span", { class: "spacer" }), h("button", { class: "small danger", onclick: async () => {
+      if (!confirm(`Remove “${k.name}”? Its ${count} item${count === 1 ? "" : "s"} will stay in Other.`)) return;
+      const moved = (S.world.items || []).filter((x) => x.kind === k.id).map((x) => ({ ...x, kind: "other" }));
+      if (moved.length) await api("POST", "/api/items/bulk", { type: "items", items: moved });
+      await api("PUT", "/api/meta", { itemKinds: customKinds().filter((x) => x.id !== k.id) });
+      if (S.itemKind === k.id) S.itemKind = null;
+      await loadWorld(); categoryDialog();
+      const old = document.querySelectorAll(".modal-back"); if (old.length > 1) old[0].remove();
+      toast(`Removed ${k.name}; kept ${count} item${count === 1 ? "" : "s"} in Other`);
+    } }, "Remove"));
+  })) : h("div", { class: "muted small", style: { marginTop: "8px" } }, "No custom categories yet.");
   modal("New item category", [h("label", {}, "Name", name), list], async () => {
     const nm = name.value.trim();
     if (!nm) return toast("Give the category a name");

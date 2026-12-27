@@ -193,7 +193,7 @@ V.scan = async () => {
   for (const [pl, qs] of Object.entries(byPlace)) {
     box.append(h("div", { class: "card" }, h("h3", {}, pl ? placeName(pl) : "From a folder scan"),
       ...qs.sort((a, b) => String(a.name).localeCompare(b.name)).map((q) => h("div", { class: "row", onclick: () => go("quests", q.id) },
-        h("div", { class: "t" }, q.name, q.source.missing ? h("span", { class: "chip red", style: { marginLeft: "6px" } }, "gone from the game") : null,
+        h("div", { class: "t" }, q.name, q.source.missing ? h("span", { class: "chip red", style: { marginLeft: "6px" }, title: `${q.source.path || "unknown script"}${q.source.line ? `:${q.source.line}` : ""}` }, "gone from the game") : null,
           (q.outcomes || []).length > 1 ? h("span", { class: "chip jade", style: { marginLeft: "6px" } }, `${q.outcomes.length} outcomes`) : null),
         h("div", { class: "s" }, `${q.source.path}:${q.source.line}`, q.giver ? ` · ${npcName(q.giver)}` : "", ` · ${(q.objectives || []).length} steps`)))));
   }
